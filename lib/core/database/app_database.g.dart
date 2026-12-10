@@ -71,6 +71,17 @@ class $MemesCacheTable extends MemesCache
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _thumbObjectPathMeta = const VerificationMeta(
+    'thumbObjectPath',
+  );
+  @override
+  late final GeneratedColumn<String> thumbObjectPath = GeneratedColumn<String>(
+    'thumb_object_path',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _byteSizeMeta = const VerificationMeta(
     'byteSize',
   );
@@ -309,6 +320,7 @@ class $MemesCacheTable extends MemesCache
     textContent,
     sha256,
     objectPath,
+    thumbObjectPath,
     byteSize,
     width,
     height,
@@ -380,6 +392,15 @@ class $MemesCacheTable extends MemesCache
       context.handle(
         _objectPathMeta,
         objectPath.isAcceptableOrUnknown(data['object_path']!, _objectPathMeta),
+      );
+    }
+    if (data.containsKey('thumb_object_path')) {
+      context.handle(
+        _thumbObjectPathMeta,
+        thumbObjectPath.isAcceptableOrUnknown(
+          data['thumb_object_path']!,
+          _thumbObjectPathMeta,
+        ),
       );
     }
     if (data.containsKey('byte_size')) {
@@ -562,6 +583,10 @@ class $MemesCacheTable extends MemesCache
         DriftSqlType.string,
         data['${effectivePrefix}object_path'],
       ),
+      thumbObjectPath: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}thumb_object_path'],
+      ),
       byteSize: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}byte_size'],
@@ -658,6 +683,7 @@ class MemesCacheData extends DataClass implements Insertable<MemesCacheData> {
   final String? textContent;
   final String sha256;
   final String? objectPath;
+  final String? thumbObjectPath;
   final int? byteSize;
   final int? width;
   final int? height;
@@ -685,6 +711,7 @@ class MemesCacheData extends DataClass implements Insertable<MemesCacheData> {
     this.textContent,
     required this.sha256,
     this.objectPath,
+    this.thumbObjectPath,
     this.byteSize,
     this.width,
     this.height,
@@ -720,6 +747,9 @@ class MemesCacheData extends DataClass implements Insertable<MemesCacheData> {
     map['sha256'] = Variable<String>(sha256);
     if (!nullToAbsent || objectPath != null) {
       map['object_path'] = Variable<String>(objectPath);
+    }
+    if (!nullToAbsent || thumbObjectPath != null) {
+      map['thumb_object_path'] = Variable<String>(thumbObjectPath);
     }
     if (!nullToAbsent || byteSize != null) {
       map['byte_size'] = Variable<int>(byteSize);
@@ -776,6 +806,9 @@ class MemesCacheData extends DataClass implements Insertable<MemesCacheData> {
       objectPath: objectPath == null && nullToAbsent
           ? const Value.absent()
           : Value(objectPath),
+      thumbObjectPath: thumbObjectPath == null && nullToAbsent
+          ? const Value.absent()
+          : Value(thumbObjectPath),
       byteSize: byteSize == null && nullToAbsent
           ? const Value.absent()
           : Value(byteSize),
@@ -829,6 +862,7 @@ class MemesCacheData extends DataClass implements Insertable<MemesCacheData> {
       textContent: serializer.fromJson<String?>(json['textContent']),
       sha256: serializer.fromJson<String>(json['sha256']),
       objectPath: serializer.fromJson<String?>(json['objectPath']),
+      thumbObjectPath: serializer.fromJson<String?>(json['thumbObjectPath']),
       byteSize: serializer.fromJson<int?>(json['byteSize']),
       width: serializer.fromJson<int?>(json['width']),
       height: serializer.fromJson<int?>(json['height']),
@@ -867,6 +901,7 @@ class MemesCacheData extends DataClass implements Insertable<MemesCacheData> {
       'textContent': serializer.toJson<String?>(textContent),
       'sha256': serializer.toJson<String>(sha256),
       'objectPath': serializer.toJson<String?>(objectPath),
+      'thumbObjectPath': serializer.toJson<String?>(thumbObjectPath),
       'byteSize': serializer.toJson<int?>(byteSize),
       'width': serializer.toJson<int?>(width),
       'height': serializer.toJson<int?>(height),
@@ -897,6 +932,7 @@ class MemesCacheData extends DataClass implements Insertable<MemesCacheData> {
     Value<String?> textContent = const Value.absent(),
     String? sha256,
     Value<String?> objectPath = const Value.absent(),
+    Value<String?> thumbObjectPath = const Value.absent(),
     Value<int?> byteSize = const Value.absent(),
     Value<int?> width = const Value.absent(),
     Value<int?> height = const Value.absent(),
@@ -924,6 +960,9 @@ class MemesCacheData extends DataClass implements Insertable<MemesCacheData> {
     textContent: textContent.present ? textContent.value : this.textContent,
     sha256: sha256 ?? this.sha256,
     objectPath: objectPath.present ? objectPath.value : this.objectPath,
+    thumbObjectPath: thumbObjectPath.present
+        ? thumbObjectPath.value
+        : this.thumbObjectPath,
     byteSize: byteSize.present ? byteSize.value : this.byteSize,
     width: width.present ? width.value : this.width,
     height: height.present ? height.value : this.height,
@@ -963,6 +1002,9 @@ class MemesCacheData extends DataClass implements Insertable<MemesCacheData> {
       objectPath: data.objectPath.present
           ? data.objectPath.value
           : this.objectPath,
+      thumbObjectPath: data.thumbObjectPath.present
+          ? data.thumbObjectPath.value
+          : this.thumbObjectPath,
       byteSize: data.byteSize.present ? data.byteSize.value : this.byteSize,
       width: data.width.present ? data.width.value : this.width,
       height: data.height.present ? data.height.value : this.height,
@@ -1013,6 +1055,7 @@ class MemesCacheData extends DataClass implements Insertable<MemesCacheData> {
           ..write('textContent: $textContent, ')
           ..write('sha256: $sha256, ')
           ..write('objectPath: $objectPath, ')
+          ..write('thumbObjectPath: $thumbObjectPath, ')
           ..write('byteSize: $byteSize, ')
           ..write('width: $width, ')
           ..write('height: $height, ')
@@ -1045,6 +1088,7 @@ class MemesCacheData extends DataClass implements Insertable<MemesCacheData> {
     textContent,
     sha256,
     objectPath,
+    thumbObjectPath,
     byteSize,
     width,
     height,
@@ -1076,6 +1120,7 @@ class MemesCacheData extends DataClass implements Insertable<MemesCacheData> {
           other.textContent == this.textContent &&
           other.sha256 == this.sha256 &&
           other.objectPath == this.objectPath &&
+          other.thumbObjectPath == this.thumbObjectPath &&
           other.byteSize == this.byteSize &&
           other.width == this.width &&
           other.height == this.height &&
@@ -1105,6 +1150,7 @@ class MemesCacheCompanion extends UpdateCompanion<MemesCacheData> {
   final Value<String?> textContent;
   final Value<String> sha256;
   final Value<String?> objectPath;
+  final Value<String?> thumbObjectPath;
   final Value<int?> byteSize;
   final Value<int?> width;
   final Value<int?> height;
@@ -1133,6 +1179,7 @@ class MemesCacheCompanion extends UpdateCompanion<MemesCacheData> {
     this.textContent = const Value.absent(),
     this.sha256 = const Value.absent(),
     this.objectPath = const Value.absent(),
+    this.thumbObjectPath = const Value.absent(),
     this.byteSize = const Value.absent(),
     this.width = const Value.absent(),
     this.height = const Value.absent(),
@@ -1162,6 +1209,7 @@ class MemesCacheCompanion extends UpdateCompanion<MemesCacheData> {
     this.textContent = const Value.absent(),
     required String sha256,
     this.objectPath = const Value.absent(),
+    this.thumbObjectPath = const Value.absent(),
     this.byteSize = const Value.absent(),
     this.width = const Value.absent(),
     this.height = const Value.absent(),
@@ -1195,6 +1243,7 @@ class MemesCacheCompanion extends UpdateCompanion<MemesCacheData> {
     Expression<String>? textContent,
     Expression<String>? sha256,
     Expression<String>? objectPath,
+    Expression<String>? thumbObjectPath,
     Expression<int>? byteSize,
     Expression<int>? width,
     Expression<int>? height,
@@ -1224,6 +1273,7 @@ class MemesCacheCompanion extends UpdateCompanion<MemesCacheData> {
       if (textContent != null) 'text_content': textContent,
       if (sha256 != null) 'sha256': sha256,
       if (objectPath != null) 'object_path': objectPath,
+      if (thumbObjectPath != null) 'thumb_object_path': thumbObjectPath,
       if (byteSize != null) 'byte_size': byteSize,
       if (width != null) 'width': width,
       if (height != null) 'height': height,
@@ -1257,6 +1307,7 @@ class MemesCacheCompanion extends UpdateCompanion<MemesCacheData> {
     Value<String?>? textContent,
     Value<String>? sha256,
     Value<String?>? objectPath,
+    Value<String?>? thumbObjectPath,
     Value<int?>? byteSize,
     Value<int?>? width,
     Value<int?>? height,
@@ -1286,6 +1337,7 @@ class MemesCacheCompanion extends UpdateCompanion<MemesCacheData> {
       textContent: textContent ?? this.textContent,
       sha256: sha256 ?? this.sha256,
       objectPath: objectPath ?? this.objectPath,
+      thumbObjectPath: thumbObjectPath ?? this.thumbObjectPath,
       byteSize: byteSize ?? this.byteSize,
       width: width ?? this.width,
       height: height ?? this.height,
@@ -1330,6 +1382,9 @@ class MemesCacheCompanion extends UpdateCompanion<MemesCacheData> {
     }
     if (objectPath.present) {
       map['object_path'] = Variable<String>(objectPath.value);
+    }
+    if (thumbObjectPath.present) {
+      map['thumb_object_path'] = Variable<String>(thumbObjectPath.value);
     }
     if (byteSize.present) {
       map['byte_size'] = Variable<int>(byteSize.value);
@@ -1408,6 +1463,7 @@ class MemesCacheCompanion extends UpdateCompanion<MemesCacheData> {
           ..write('textContent: $textContent, ')
           ..write('sha256: $sha256, ')
           ..write('objectPath: $objectPath, ')
+          ..write('thumbObjectPath: $thumbObjectPath, ')
           ..write('byteSize: $byteSize, ')
           ..write('width: $width, ')
           ..write('height: $height, ')
@@ -2703,6 +2759,7 @@ typedef $$MemesCacheTableCreateCompanionBuilder = MemesCacheCompanion Function({
   Value<String?> textContent,
   required String sha256,
   Value<String?> objectPath,
+  Value<String?> thumbObjectPath,
   Value<int?> byteSize,
   Value<int?> width,
   Value<int?> height,
@@ -2732,6 +2789,7 @@ typedef $$MemesCacheTableUpdateCompanionBuilder = MemesCacheCompanion Function({
   Value<String?> textContent,
   Value<String> sha256,
   Value<String?> objectPath,
+  Value<String?> thumbObjectPath,
   Value<int?> byteSize,
   Value<int?> width,
   Value<int?> height,
@@ -2791,6 +2849,11 @@ class $$MemesCacheTableFilterComposer
 
   ColumnFilters<String> get objectPath => $composableBuilder(
     column: $table.objectPath,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get thumbObjectPath => $composableBuilder(
+    column: $table.thumbObjectPath,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -2934,6 +2997,11 @@ class $$MemesCacheTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get thumbObjectPath => $composableBuilder(
+    column: $table.thumbObjectPath,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get byteSize => $composableBuilder(
     column: $table.byteSize,
     builder: (column) => ColumnOrderings(column),
@@ -3066,6 +3134,11 @@ class $$MemesCacheTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get thumbObjectPath => $composableBuilder(
+    column: $table.thumbObjectPath,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<int> get byteSize =>
       $composableBuilder(column: $table.byteSize, builder: (column) => column);
 
@@ -3182,6 +3255,7 @@ class $$MemesCacheTableTableManager
                 Value<String?> textContent = const Value.absent(),
                 Value<String> sha256 = const Value.absent(),
                 Value<String?> objectPath = const Value.absent(),
+                Value<String?> thumbObjectPath = const Value.absent(),
                 Value<int?> byteSize = const Value.absent(),
                 Value<int?> width = const Value.absent(),
                 Value<int?> height = const Value.absent(),
@@ -3210,6 +3284,7 @@ class $$MemesCacheTableTableManager
                 textContent: textContent,
                 sha256: sha256,
                 objectPath: objectPath,
+                thumbObjectPath: thumbObjectPath,
                 byteSize: byteSize,
                 width: width,
                 height: height,
@@ -3240,6 +3315,7 @@ class $$MemesCacheTableTableManager
                 Value<String?> textContent = const Value.absent(),
                 required String sha256,
                 Value<String?> objectPath = const Value.absent(),
+                Value<String?> thumbObjectPath = const Value.absent(),
                 Value<int?> byteSize = const Value.absent(),
                 Value<int?> width = const Value.absent(),
                 Value<int?> height = const Value.absent(),
@@ -3268,6 +3344,7 @@ class $$MemesCacheTableTableManager
                 textContent: textContent,
                 sha256: sha256,
                 objectPath: objectPath,
+                thumbObjectPath: thumbObjectPath,
                 byteSize: byteSize,
                 width: width,
                 height: height,

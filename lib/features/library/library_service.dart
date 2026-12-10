@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
@@ -14,6 +15,7 @@ import '../../core/models/meme_item.dart';
 import '../../core/storage/account_storage.dart';
 import '../../core/storage/backup_service.dart';
 import '../../core/storage/ios_photos_picker.dart';
+import '../sync/sync_engine.dart';
 
 enum ImportOutcomeStatus {
   imported,
@@ -84,6 +86,9 @@ class LibraryService {
     required this.clipboard,
     required this.backupService,
     required this.iosPhotosPicker,
+    this.accountUserId,
+    this.syncEngineGetter,
+    this.onMutationQueued,
   });
 
   static const Uuid _uuid = Uuid();
@@ -94,6 +99,11 @@ class LibraryService {
   final GifClipboard clipboard;
   final BackupService backupService;
   final IosPhotosGifPicker iosPhotosPicker;
+  final String? accountUserId;
+  final SyncEngine? Function()? syncEngineGetter;
+  final void Function()? onMutationQueued;
+
+  bool get isCloudAccount => accountUserId != null && accountUserId!.isNotEmpty;
 
   /// Validates raw GIF bytes in a background isolate, deduplicates by SHA-256,
   /// writes unmodified original bytes atomically, generates a static first-frame
@@ -158,30 +168,51 @@ class LibraryService {
       final baseName = p.basenameWithoutExtension(sourceName).trim();
       final title = normalizeTitle(baseName.isEmpty ? '未命名 GIF' : baseName);
 
-      await db.insertMeme(
-        MemesCacheCompanion.insert(
-          id: newId,
-          itemType: Value(MemeItemType.gif.dbValue),
-          sha256: inspection.sha256Hex,
-          byteSize: Value(inspection.byteSize),
-          width: Value(inspection.width),
-          height: Value(inspection.height),
-          frameCount: Value(inspection.frameCount),
-          hasTransparency: Value(inspection.hasTransparency),
-          title: Value(title),
-          category: Value(normalizeCategory(category)),
-          tagsJson: Value(encodeTagsJson(tags)),
-          isFavorite: const Value(false),
-          revision: const Value(0),
-          createdAt: now,
-          updatedAt: now,
-          localOriginalRelPath: Value(storedRelPath),
-          localThumbRelPath: Value(thumbRelPath),
-          downloadState: Value(MemeDownloadState.cached.dbValue),
-          syncState: Value(MemeSyncState.localOnly.dbValue),
-          localModifiedAt: now,
-        ),
-      );
+      await db.transaction(() async {
+        await db.insertMeme(
+          MemesCacheCompanion.insert(
+            id: newId,
+            userId: Value(accountUserId),
+            itemType: Value(MemeItemType.gif.dbValue),
+            sha256: inspection.sha256Hex,
+            byteSize: Value(inspection.byteSize),
+            width: Value(inspection.width),
+            height: Value(inspection.height),
+            frameCount: Value(inspection.frameCount),
+            hasTransparency: Value(inspection.hasTransparency),
+            title: Value(title),
+            category: Value(normalizeCategory(category)),
+            tagsJson: Value(encodeTagsJson(tags)),
+            isFavorite: const Value(false),
+            revision: const Value(0),
+            createdAt: now,
+            updatedAt: now,
+            localOriginalRelPath: Value(storedRelPath),
+            localThumbRelPath: Value(thumbRelPath),
+            downloadState: Value(MemeDownloadState.cached.dbValue),
+            syncState: Value(
+              isCloudAccount
+                  ? MemeSyncState.pending.dbValue
+                  : MemeSyncState.localOnly.dbValue,
+            ),
+            localModifiedAt: now,
+          ),
+        );
+        if (isCloudAccount) {
+          await db.enqueueOutbox(
+            OutboxEntriesCompanion.insert(
+              operationId: _uuid.v4(),
+              memeId: newId,
+              opType: 'create',
+              payloadJson: jsonEncode({'id': newId}),
+              baseRevision: const Value(0),
+              createdAt: now,
+              updatedAt: now,
+            ),
+          );
+        }
+      });
+      if (isCloudAccount) onMutationQueued?.call();
 
       final inserted = await db.findById(newId);
       return SingleImportResult(
@@ -350,24 +381,45 @@ class LibraryService {
     final effectiveTitle =
         normalizeTitle(title.trim().isEmpty ? normalized : title);
 
-    await db.insertMeme(
-      MemesCacheCompanion.insert(
-        id: newId,
-        itemType: Value(MemeItemType.kaomoji.dbValue),
-        textContent: Value(normalized),
-        sha256: sha,
-        title: Value(effectiveTitle),
-        category: Value(normalizeCategory(category)),
-        tagsJson: Value(encodeTagsJson(tags)),
-        isFavorite: const Value(false),
-        revision: const Value(0),
-        createdAt: now,
-        updatedAt: now,
-        downloadState: Value(MemeDownloadState.notApplicable.dbValue),
-        syncState: Value(MemeSyncState.localOnly.dbValue),
-        localModifiedAt: now,
-      ),
-    );
+    await db.transaction(() async {
+      await db.insertMeme(
+        MemesCacheCompanion.insert(
+          id: newId,
+          userId: Value(accountUserId),
+          itemType: Value(MemeItemType.kaomoji.dbValue),
+          textContent: Value(normalized),
+          sha256: sha,
+          title: Value(effectiveTitle),
+          category: Value(normalizeCategory(category)),
+          tagsJson: Value(encodeTagsJson(tags)),
+          isFavorite: const Value(false),
+          revision: const Value(0),
+          createdAt: now,
+          updatedAt: now,
+          downloadState: Value(MemeDownloadState.notApplicable.dbValue),
+          syncState: Value(
+            isCloudAccount
+                ? MemeSyncState.pending.dbValue
+                : MemeSyncState.localOnly.dbValue,
+          ),
+          localModifiedAt: now,
+        ),
+      );
+      if (isCloudAccount) {
+        await db.enqueueOutbox(
+          OutboxEntriesCompanion.insert(
+            operationId: _uuid.v4(),
+            memeId: newId,
+            opType: 'create',
+            payloadJson: jsonEncode({'id': newId}),
+            baseRevision: const Value(0),
+            createdAt: now,
+            updatedAt: now,
+          ),
+        );
+      }
+    });
+    if (isCloudAccount) onMutationQueued?.call();
 
     final record = await db.findById(newId);
     return SingleImportResult(
@@ -463,11 +515,12 @@ class LibraryService {
     );
   }
 
-  /// Primary single-tap copy action. Always verifies integrity before copying
-  /// and records `lastUsedAt` on success.
+  /// Primary single-tap copy action. If a cloud GIF is not yet cached locally,
+  /// downloads & verifies SHA-256 on demand before writing to the clipboard.
   Future<ClipboardOperationResult> copyMemePrimary(
     MemeRecord meme, {
     required DesktopCopyMode desktopMode,
+    void Function(String stage)? onDownloadStage,
   }) async {
     if (meme.isKaomoji) {
       final res = await clipboard.copyPlainTextKaomoji(meme.textContent ?? '');
@@ -477,13 +530,40 @@ class LibraryService {
       return res;
     }
 
+    var effective = meme;
+    if (effective.needsDownload) {
+      final engine = syncEngineGetter?.call();
+      if (engine == null) {
+        return const ClipboardOperationResult(
+          ok: false,
+          mode: ClipboardActionMode.rawGifBytes,
+          errorCode: 'not_cached_offline',
+          errorMessage: '该云端 GIF 尚未下载到本机，当前离线无法下载。',
+        );
+      }
+      try {
+        await engine.downloadAndVerifyOriginal(
+          effective,
+          onStage: onDownloadStage,
+        );
+        effective = (await db.findById(effective.id)) ?? effective;
+      } catch (e) {
+        return ClipboardOperationResult(
+          ok: false,
+          mode: ClipboardActionMode.rawGifBytes,
+          errorCode: 'download_failed',
+          errorMessage: '按需下载原图失败：$e',
+        );
+      }
+    }
+
     final useFileMode = (Platform.isMacOS || Platform.isWindows) &&
         desktopMode == DesktopCopyMode.fileReference;
 
     if (useFileMode) {
-      return copyGifFileReference(meme);
+      return copyGifFileReference(effective);
     }
-    return copyGifRawBytes(meme);
+    return copyGifRawBytes(effective);
   }
 
   Future<ClipboardOperationResult> copyGifRawBytes(MemeRecord meme) async {
@@ -591,12 +671,34 @@ class LibraryService {
     }
   }
 
-  Future<void> toggleFavorite(MemeRecord meme) {
-    return db.setFavorite(
-      id: meme.id,
-      isFavorite: !meme.isFavorite,
-      modifiedAt: DateTime.now().toUtc(),
-    );
+  Future<void> toggleFavorite(MemeRecord meme) async {
+    final now = DateTime.now().toUtc();
+    final nextFav = !meme.isFavorite;
+    await db.transaction(() async {
+      await db.setFavorite(
+        id: meme.id,
+        isFavorite: nextFav,
+        modifiedAt: now,
+      );
+      if (isCloudAccount && meme.revision > 0) {
+        await db.updateSyncStateFields(
+          id: meme.id,
+          syncState: MemeSyncState.pending,
+        );
+        await db.enqueueOutbox(
+          OutboxEntriesCompanion.insert(
+            operationId: _uuid.v4(),
+            memeId: meme.id,
+            opType: 'update',
+            payloadJson: jsonEncode({'is_favorite': nextFav}),
+            baseRevision: Value(meme.revision),
+            createdAt: now,
+            updatedAt: now,
+          ),
+        );
+      }
+    });
+    if (isCloudAccount) onMutationQueued?.call();
   }
 
   Future<void> updateMetadata({
@@ -605,29 +707,142 @@ class LibraryService {
     required String category,
     required List<String> tags,
     required bool isFavorite,
-  }) {
-    return db.updateMetadata(
-      id: id,
-      title: title,
-      category: category,
-      tags: tags,
-      isFavorite: isFavorite,
-      modifiedAt: DateTime.now().toUtc(),
-    );
+  }) async {
+    final existing = await db.findById(id);
+    final now = DateTime.now().toUtc();
+    await db.transaction(() async {
+      await db.updateMetadata(
+        id: id,
+        title: title,
+        category: category,
+        tags: tags,
+        isFavorite: isFavorite,
+        modifiedAt: now,
+      );
+      if (isCloudAccount && existing != null && existing.revision > 0) {
+        await db.updateSyncStateFields(
+          id: id,
+          syncState: MemeSyncState.pending,
+        );
+        await db.enqueueOutbox(
+          OutboxEntriesCompanion.insert(
+            operationId: _uuid.v4(),
+            memeId: id,
+            opType: 'update',
+            payloadJson: jsonEncode({
+              'title': normalizeTitle(title),
+              'category': normalizeCategory(category),
+              'tags': normalizeTags(tags),
+              'is_favorite': isFavorite,
+            }),
+            baseRevision: Value(existing.revision),
+            createdAt: now,
+            updatedAt: now,
+          ),
+        );
+      }
+    });
+    if (isCloudAccount) onMutationQueued?.call();
   }
 
-  Future<void> softDelete(MemeRecord meme) {
-    return db.softDelete(
-      id: meme.id,
-      deletedAt: DateTime.now().toUtc(),
-    );
+  Future<void> softDelete(MemeRecord meme) async {
+    final now = DateTime.now().toUtc();
+    await db.transaction(() async {
+      await db.softDelete(id: meme.id, deletedAt: now);
+      if (isCloudAccount) {
+        if (meme.revision > 0) {
+          await db.updateSyncStateFields(
+            id: meme.id,
+            syncState: MemeSyncState.pending,
+          );
+          await db.enqueueOutbox(
+            OutboxEntriesCompanion.insert(
+              operationId: _uuid.v4(),
+              memeId: meme.id,
+              opType: 'delete',
+              payloadJson: jsonEncode({'id': meme.id}),
+              baseRevision: Value(meme.revision),
+              createdAt: now,
+              updatedAt: now,
+            ),
+          );
+        } else {
+          // Never synced to cloud yet; remove pending create outbox.
+          await db.deleteOutboxForMeme(meme.id);
+        }
+      }
+    });
+    if (isCloudAccount) onMutationQueued?.call();
   }
 
-  Future<void> restoreFromTrash(MemeRecord meme) {
-    return db.restoreFromTrash(
-      id: meme.id,
-      restoredAt: DateTime.now().toUtc(),
+  Future<void> restoreFromTrash(MemeRecord meme) async {
+    final now = DateTime.now().toUtc();
+    await db.transaction(() async {
+      await db.restoreFromTrash(id: meme.id, restoredAt: now);
+      if (isCloudAccount) {
+        await db.updateSyncStateFields(
+          id: meme.id,
+          syncState: MemeSyncState.pending,
+        );
+        await db.enqueueOutbox(
+          OutboxEntriesCompanion.insert(
+            operationId: _uuid.v4(),
+            memeId: meme.id,
+            opType: meme.revision > 0 ? 'restore' : 'create',
+            payloadJson: jsonEncode({'id': meme.id}),
+            baseRevision: Value(meme.revision),
+            createdAt: now,
+            updatedAt: now,
+          ),
+        );
+      }
+    });
+    if (isCloudAccount) onMutationQueued?.call();
+  }
+
+  /// Imports items from the offline local_offline namespace into the currently
+  /// signed-in cloud account and queues them for upload.
+  Future<int> migrateFromOfflineNamespace() async {
+    if (!isCloudAccount) return 0;
+    final offlineStorage = await AccountStorage.openDefault(
+      accountScope: AccountStorage.defaultOfflineScope,
     );
+    if (!await offlineStorage.databaseFile.exists()) return 0;
+
+    final offlineDb = AppDatabase.forFile(offlineStorage.databaseFile);
+    var migrated = 0;
+    try {
+      final items = await offlineDb.getAllMemes(includeDeleted: false);
+      for (final item in items) {
+        if (item.isKaomoji) {
+          final res = await importKaomoji(
+            rawText: item.textContent ?? '',
+            title: item.title,
+            category: item.category,
+            tags: item.tags,
+          );
+          if (res.status == ImportOutcomeStatus.imported) migrated += 1;
+        } else if (item.localOriginalRelPath != null) {
+          try {
+            final bytes = await offlineStorage.readAndVerifyOriginal(
+              relativePath: item.localOriginalRelPath!,
+              expectedSha256: item.sha256,
+              expectedByteSize: item.byteSize,
+            );
+            final res = await importGifBytes(
+              bytes: bytes,
+              sourceName: item.title,
+              category: item.category,
+              tags: item.tags,
+            );
+            if (res.status == ImportOutcomeStatus.imported) migrated += 1;
+          } catch (_) {}
+        }
+      }
+    } finally {
+      await offlineDb.close();
+    }
+    return migrated;
   }
 
   /// Rebuilds missing (or all, when [forceAll] is true) static PNG thumbnails

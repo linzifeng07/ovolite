@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Custom color tokens faithfully implementing the MemeSync Dark & Light mockups.
+/// Refined Minimalist Cream White & Premium Matte Obsidian Black palette.
 class MemeSyncPalette extends ThemeExtension<MemeSyncPalette> {
   const MemeSyncPalette({
     required this.canvas,
@@ -16,7 +16,9 @@ class MemeSyncPalette extends ThemeExtension<MemeSyncPalette> {
     required this.textSecondary,
     required this.accentStart,
     required this.accentEnd,
+    required this.onAccent,
     required this.syncGreen,
+    required this.warningAmber,
     required this.badgeBg,
     required this.kaomojiCardTop,
     required this.kaomojiCardBottom,
@@ -35,7 +37,9 @@ class MemeSyncPalette extends ThemeExtension<MemeSyncPalette> {
   final Color textSecondary;
   final Color accentStart;
   final Color accentEnd;
+  final Color onAccent;
   final Color syncGreen;
+  final Color warningAmber;
   final Color badgeBg;
   final Color kaomojiCardTop;
   final Color kaomojiCardBottom;
@@ -46,48 +50,54 @@ class MemeSyncPalette extends ThemeExtension<MemeSyncPalette> {
         colors: [accentStart, accentEnd],
       );
 
+  /// 高级黑 (Premium Matte Obsidian Black)
   static const MemeSyncPalette dark = MemeSyncPalette(
-    canvas: Color(0xFF121218),
-    sidebar: Color(0xFF181822),
-    cardSurface: Color(0xFF1F1F2B),
-    inputFill: Color(0xFF21212E),
-    border: Color(0xFF282836),
-    activeNavBg: Color(0xFF332B58),
-    activeNavFg: Color(0xFFFFFFFF),
-    pillInactiveBg: Color(0xFF21212E),
-    pillInactiveFg: Color(0xFFD2D3E2),
-    textPrimary: Color(0xFFF4F4FA),
-    textSecondary: Color(0xFF8E90A6),
-    accentStart: Color(0xFF8B6BFF),
-    accentEnd: Color(0xFF6B4BF6),
+    canvas: Color(0xFF0B0B0D),
+    sidebar: Color(0xFF111114),
+    cardSurface: Color(0xFF16161B),
+    inputFill: Color(0xFF1B1B22),
+    border: Color(0xFF24242D),
+    activeNavBg: Color(0xFF23232C),
+    activeNavFg: Color(0xFFF6F3EC),
+    pillInactiveBg: Color(0xFF1A1A21),
+    pillInactiveFg: Color(0xFFC8C8D2),
+    textPrimary: Color(0xFFF5F5F7),
+    textSecondary: Color(0xFF8B8B97),
+    accentStart: Color(0xFFF5F1E8),
+    accentEnd: Color(0xFFE5DEC9),
+    onAccent: Color(0xFF121215),
     syncGreen: Color(0xFF22C55E),
-    badgeBg: Color(0xBD14141D),
-    kaomojiCardTop: Color(0xFF232136),
-    kaomojiCardBottom: Color(0xFF1A1929),
+    warningAmber: Color(0xFFF59E0B),
+    badgeBg: Color(0xCC0D0D12),
+    kaomojiCardTop: Color(0xFF191920),
+    kaomojiCardBottom: Color(0xFF121217),
   );
 
+  /// 极简奶油白 (Minimalist Warm Cream White)
   static const MemeSyncPalette light = MemeSyncPalette(
-    canvas: Color(0xFFFFFFFF),
-    sidebar: Color(0xFFF6F7FB),
-    cardSurface: Color(0xFFF3F4F9),
-    inputFill: Color(0xFFF0F1F7),
-    border: Color(0xFFE9EAF2),
-    activeNavBg: Color(0xFFECE8FF),
-    activeNavFg: Color(0xFF6344F5),
-    pillInactiveBg: Color(0xFFF0F1F7),
-    pillInactiveFg: Color(0xFF47495C),
-    textPrimary: Color(0xFF171721),
-    textSecondary: Color(0xFF76788D),
-    accentStart: Color(0xFF8B6BFF),
-    accentEnd: Color(0xFF6B4BF6),
-    syncGreen: Color(0xFF22C55E),
-    badgeBg: Color(0xBD1A1A26),
-    kaomojiCardTop: Color(0xFFF6F3FF),
-    kaomojiCardBottom: Color(0xFFECE9FC),
+    canvas: Color(0xFFFAF7F2),
+    sidebar: Color(0xFFF3EEE6),
+    cardSurface: Color(0xFFFFFFFF),
+    inputFill: Color(0xFFEFEAE0),
+    border: Color(0xFFE7E0D4),
+    activeNavBg: Color(0xFFE7DFD2),
+    activeNavFg: Color(0xFF1B1917),
+    pillInactiveBg: Color(0xFFEFEAE0),
+    pillInactiveFg: Color(0xFF554F47),
+    textPrimary: Color(0xFF1D1A17),
+    textSecondary: Color(0xFF7D756B),
+    accentStart: Color(0xFF262320),
+    accentEnd: Color(0xFF161412),
+    onAccent: Color(0xFFFAF7F2),
+    syncGreen: Color(0xFF16A34A),
+    warningAmber: Color(0xFFD97706),
+    badgeBg: Color(0xC21B1917),
+    kaomojiCardTop: Color(0xFFFFFFFF),
+    kaomojiCardBottom: Color(0xFFF4EFE7),
   );
 
   static MemeSyncPalette of(BuildContext context) {
-    return Theme.of(context).extension<MemeSyncPalette>() ?? MemeSyncPalette.dark;
+    return Theme.of(context).extension<MemeSyncPalette>() ?? MemeSyncPalette.light;
   }
 
   @override
@@ -105,7 +115,9 @@ class MemeSyncPalette extends ThemeExtension<MemeSyncPalette> {
     Color? textSecondary,
     Color? accentStart,
     Color? accentEnd,
+    Color? onAccent,
     Color? syncGreen,
+    Color? warningAmber,
     Color? badgeBg,
     Color? kaomojiCardTop,
     Color? kaomojiCardBottom,
@@ -124,7 +136,9 @@ class MemeSyncPalette extends ThemeExtension<MemeSyncPalette> {
       textSecondary: textSecondary ?? this.textSecondary,
       accentStart: accentStart ?? this.accentStart,
       accentEnd: accentEnd ?? this.accentEnd,
+      onAccent: onAccent ?? this.onAccent,
       syncGreen: syncGreen ?? this.syncGreen,
+      warningAmber: warningAmber ?? this.warningAmber,
       badgeBg: badgeBg ?? this.badgeBg,
       kaomojiCardTop: kaomojiCardTop ?? this.kaomojiCardTop,
       kaomojiCardBottom: kaomojiCardBottom ?? this.kaomojiCardBottom,
@@ -148,7 +162,9 @@ class MemeSyncPalette extends ThemeExtension<MemeSyncPalette> {
       textSecondary: Color.lerp(textSecondary, other.textSecondary, t)!,
       accentStart: Color.lerp(accentStart, other.accentStart, t)!,
       accentEnd: Color.lerp(accentEnd, other.accentEnd, t)!,
+      onAccent: Color.lerp(onAccent, other.onAccent, t)!,
       syncGreen: Color.lerp(syncGreen, other.syncGreen, t)!,
+      warningAmber: Color.lerp(warningAmber, other.warningAmber, t)!,
       badgeBg: Color.lerp(badgeBg, other.badgeBg, t)!,
       kaomojiCardTop: Color.lerp(kaomojiCardTop, other.kaomojiCardTop, t)!,
       kaomojiCardBottom:
@@ -165,11 +181,18 @@ class MemeSyncTheme {
 
   static ThemeData _build(Brightness brightness, MemeSyncPalette p) {
     final isDark = brightness == Brightness.dark;
-    final colorScheme = ColorScheme.fromSeed(
-      seedColor: p.accentEnd,
+    final colorScheme = ColorScheme(
       brightness: brightness,
       primary: p.accentEnd,
+      onPrimary: p.onAccent,
+      secondary: p.activeNavBg,
+      onSecondary: p.activeNavFg,
+      error: isDark ? const Color(0xFFF87171) : const Color(0xFFDC2626),
+      onError: Colors.white,
       surface: p.canvas,
+      onSurface: p.textPrimary,
+      surfaceContainerHighest: p.inputFill,
+      outline: p.border,
     );
 
     return ThemeData(
@@ -185,19 +208,53 @@ class MemeSyncTheme {
         elevation: 0,
         scrolledUnderElevation: 0,
       ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: p.accentEnd,
+          foregroundColor: p.onAccent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: p.textPrimary,
+          side: BorderSide(color: p.border),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: p.textPrimary,
+        ),
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: p.pillInactiveBg,
+        selectedColor: p.accentEnd,
+        labelStyle: TextStyle(color: p.textPrimary, fontSize: 12.5),
+        secondaryLabelStyle: TextStyle(color: p.onAccent, fontSize: 12.5),
+        side: BorderSide(color: p.border),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+      ),
       dialogTheme: DialogThemeData(
-        backgroundColor: isDark ? const Color(0xFF1B1B26) : Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        backgroundColor: isDark ? const Color(0xFF141419) : const Color(0xFFFCF9F5),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: BorderSide(color: p.border),
+        ),
       ),
       bottomSheetTheme: BottomSheetThemeData(
-        backgroundColor: isDark ? const Color(0xFF1B1B26) : Colors.white,
+        backgroundColor: isDark ? const Color(0xFF141419) : const Color(0xFFFCF9F5),
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
         ),
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: isDark ? const Color(0xFF282838) : const Color(0xFF1E1E2B),
+        backgroundColor: isDark ? const Color(0xFF23232C) : const Color(0xFF1D1A17),
         contentTextStyle: const TextStyle(color: Colors.white, fontSize: 13.5),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),

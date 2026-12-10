@@ -91,14 +91,61 @@ class _MemeCardState extends State<MemeCard> {
                 else
                   _buildKaomojiVisual(p),
 
-                // Top-left status pill (trash remaining days or favorite heart)
-                if (widget.meme.isDeleted)
+                // Top-left status pill (conflict / trash / cloud-not-downloaded / favorite heart)
+                if (widget.meme.hasConflict)
+                  Positioned(
+                    top: 8,
+                    left: 8,
+                    child: _MiniPill(
+                      text: '冲突',
+                      bg: p.warningAmber.withValues(alpha: 0.94),
+                    ),
+                  )
+                else if (widget.meme.isDeleted)
                   Positioned(
                     top: 8,
                     left: 8,
                     child: _MiniPill(
                       text: '剩 ${widget.meme.remainingTrashDays} 天',
                       bg: Colors.red.shade700.withValues(alpha: 0.88),
+                    ),
+                  )
+                else if (widget.meme.downloadState ==
+                    MemeDownloadState.downloading)
+                  Positioned(
+                    top: 8,
+                    left: 8,
+                    child: Container(
+                      padding: const EdgeInsets.all(5),
+                      decoration: BoxDecoration(
+                        color: p.badgeBg,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const SizedBox(
+                        width: 12,
+                        height: 12,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  )
+                else if (widget.meme.needsDownload)
+                  Positioned(
+                    top: 8,
+                    left: 8,
+                    child: Container(
+                      padding: const EdgeInsets.all(5),
+                      decoration: BoxDecoration(
+                        color: p.badgeBg,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.cloud_download_outlined,
+                        size: 13,
+                        color: Colors.white,
+                      ),
                     ),
                   )
                 else if (widget.meme.isFavorite && !_hovered)

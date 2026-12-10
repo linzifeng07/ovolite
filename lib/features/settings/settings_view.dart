@@ -7,6 +7,7 @@ import '../../app/providers.dart';
 import '../../app/theme.dart';
 import '../../core/models/meme_item.dart';
 import '../../core/storage/account_storage.dart';
+import '../auth/cloud_sync_card.dart';
 import '../clipboard_poc/clipboard_poc_page.dart';
 import '../library/library_actions.dart';
 
@@ -84,10 +85,10 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
         ),
         const SizedBox(height: 16),
 
-        // Appearance (System / Dark / Light)
+        // Appearance (System / Premium Black / Cream White)
         _SectionCard(
           title: '外观主题',
-          subtitle: '支持深色模式与浅色模式实时切换',
+          subtitle: '极简奶油白与高级黑实时切换',
           child: SegmentedButton<AppThemePreference>(
             segments: const [
               ButtonSegment(
@@ -97,12 +98,12 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
               ),
               ButtonSegment(
                 value: AppThemePreference.dark,
-                label: Text('深色'),
+                label: Text('高级黑'),
                 icon: Icon(Icons.dark_mode_rounded, size: 16),
               ),
               ButtonSegment(
                 value: AppThemePreference.light,
-                label: Text('浅色'),
+                label: Text('奶油白'),
                 icon: Icon(Icons.light_mode_rounded, size: 16),
               ),
             ],
@@ -112,6 +113,10 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
             },
           ),
         ),
+        const SizedBox(height: 14),
+
+        // Cloud Sync, Supabase Account & Muse CLI Write-Only Token
+        const CloudSyncPanel(),
         const SizedBox(height: 14),
 
         // Desktop default copy mode
@@ -215,23 +220,6 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
                 },
                 icon: const Icon(Icons.restore_page_outlined, size: 18),
                 label: const Text('从备份目录恢复'),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 14),
-
-        // Cloud sync status (Stage 2 placeholder — honest)
-        _SectionCard(
-          title: '云同步与 Muse 接口（阶段 2）',
-          subtitle: '当前处于阶段 1 离线本地 MVP；阶段 2 将接入 Supabase 账号登录、三端同步与 Muse HTTPS 导入接口',
-          child: Row(
-            children: [
-              Icon(Icons.cloud_off_rounded, size: 18, color: p.textSecondary),
-              const SizedBox(width: 8),
-              Text(
-                '当前账户命名空间：local_offline（仅本地）',
-                style: TextStyle(fontSize: 13, color: p.textSecondary),
               ),
             ],
           ),

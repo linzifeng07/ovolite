@@ -1,8 +1,14 @@
-# MemeSync（阶段 1：离线完整 MVP）
+# MemeSync（阶段 2：极简奶油白 / 高级黑 + 云同步 + Muse 接口）
 
 面向 **Windows、macOS、iPhone（自签证书）** 的私人 **GIF + 颜文字** 表情包管理器；**明确不开发 Android**。
 
-当前已完成 **阶段 0（三端剪贴板 PoC）** 与 **阶段 1（离线完整 MVP）**，支持深色/浅色双主题自适应桌面与移动端界面，断网完全可用；阶段 2 将接入 Supabase 云同步与 Muse 后端命令行 HTTPS 导入接口。
+已完成 **阶段 0（三端剪贴板 PoC）**、**阶段 1（离线完整 MVP）** 与 **阶段 2（Supabase 安全云同步 + Muse 后端命令行 `HTTPS POST` 导入接口）**，默认提供 **极简奶油白** 与 **高级黑** 双主题及可爱小猫咪封面图标。
+
+## 云端部署与 Muse 对接文档
+
+- **Supabase 建项目、迁移、RLS/Storage 配置、A/B 账号隔离测试与清理脚本**：[docs/supabase-setup.md](docs/supabase-setup.md)
+- **Muse 后端命令行直连接口规范与 `curl` 示例**：[docs/muse-ingest-api.md](docs/muse-ingest-api.md)
+- **三端剪贴板兼容矩阵**：[docs/compatibility.md](docs/compatibility.md)
 
 ---
 

@@ -8,6 +8,9 @@ import 'package:path/path.dart' as p;
 
 import '../../app/providers.dart';
 import '../../core/models/meme_item.dart';
+import '../auth/cloud_auth_controller.dart';
+import '../sync/conflict_dialog.dart';
+import '../sync/sync_engine.dart';
 import 'library_service.dart';
 import 'widgets/dialogs.dart';
 
@@ -157,14 +160,78 @@ class LibraryActions {
     WidgetRef ref,
     MemeRecord meme,
   ) async {
+    if (meme.hasConflict) {
+      await resolveConflict(context, ref, meme);
+      return;
+    }
+
     final service = ref.read(libraryServiceProvider);
     final mode = ref.read(desktopCopyModeProvider);
-    final res = await service.copyMemePrimary(meme, desktopMode: mode);
+
+    if (meme.needsDownload && context.mounted) {
+      showSnack(context, '原图未缓存，正在下载并校验 SHA-256，完成后自动写入剪贴板...');
+    }
+
+    final res = await service.copyMemePrimary(
+      meme,
+      desktopMode: mode,
+      onDownloadStage: (stage) {
+        if (context.mounted) {
+          showSnack(context, stage);
+        }
+      },
+    );
     if (!context.mounted) return;
     if (res.ok) {
       showSnack(context, res.notice ?? '已复制到剪贴板。');
     } else {
       showSnack(context, '复制失败：${res.errorMessage}', isError: true);
+    }
+  }
+
+  static Future<void> resolveConflict(
+    BuildContext context,
+    WidgetRef ref,
+    MemeRecord meme,
+  ) async {
+    final engine = ref.read(cloudAuthProvider.notifier).activeEngine;
+    if (engine == null || meme.conflictRemoteJson == null) {
+      showSnack(context, '当前离线或缺少云端冲突详情，请联网后重试同步。', isError: true);
+      return;
+    }
+
+    final payload = SyncConflictPayload.fromJsonString(meme.conflictRemoteJson!);
+    final choice = await showSyncConflictDialog(
+      context: context,
+      localMeme: meme,
+      conflict: payload,
+    );
+    if (choice == null || !context.mounted) return;
+
+    try {
+      switch (choice) {
+        case ConflictResolutionChoice.keepLocal:
+          await engine.resolveConflictKeepLocal(meme);
+          await ref.read(cloudAuthProvider.notifier).triggerSync();
+          if (context.mounted) {
+            showSnack(context, '已选择保留本地版并重新提交同步。');
+          }
+        case ConflictResolutionChoice.takeRemote:
+          await engine.resolveConflictTakeRemote(meme);
+          if (context.mounted) {
+            showSnack(context, '已采用云端最新版本。');
+          }
+        case ConflictResolutionChoice.saveAsNewEntry:
+          await engine.resolveDeletedConflictSaveAsNew(meme);
+          await ref.read(cloudAuthProvider.notifier).triggerSync();
+          if (context.mounted) {
+            showSnack(context, '已保留云端墓碑并将本地副本另存为新条目上传。');
+          }
+      }
+    } catch (e) {
+      if (context.mounted) {
+        showSnack(context, '处理冲突失败：$e', isError: true);
+      }
     }
   }
 

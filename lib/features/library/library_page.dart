@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/providers.dart';
 import '../../app/theme.dart';
 import '../../core/models/meme_item.dart';
+import '../auth/cloud_auth_controller.dart';
 import '../settings/settings_view.dart';
 import 'library_actions.dart';
 import 'widgets/brand_logo.dart';
@@ -19,11 +20,26 @@ class LibraryPage extends ConsumerStatefulWidget {
   ConsumerState<LibraryPage> createState() => _LibraryPageState();
 }
 
-class _LibraryPageState extends ConsumerState<LibraryPage> {
+class _LibraryPageState extends ConsumerState<LibraryPage>
+    with WidgetsBindingObserver {
   final TextEditingController _searchCtrl = TextEditingController();
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      ref.read(cloudAuthProvider.notifier).triggerSync();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _searchCtrl.dispose();
     super.dispose();
   }
@@ -91,6 +107,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                     children: [
                       _buildDesktopTopBar(context, p, ui),
                       _buildDesktopFilterBar(context, p, ui, counts),
+                      _buildSyncAlertBanner(context, p, allMemes, isMobile: false),
                       if (ui.section == LibrarySection.tags &&
                           counts.tagCounts.isNotEmpty)
                         _buildTagStrip(context, p, ui, counts),
@@ -123,6 +140,8 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     LibraryCounts counts,
   ) {
     final notifier = ref.read(libraryUiProvider.notifier);
+    final auth = ref.watch(cloudAuthProvider);
+    final cloudStatus = ref.watch(cloudBadgeStatusProvider);
 
     return Container(
       width: 244,
@@ -157,7 +176,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                         children: [
                           Flexible(
                             child: Text(
-                              '我的表情库 · 离线',
+                              auth.isSignedIn ? '我的表情库 · 云同步' : '我的表情库 · 离线',
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: 11.5,
@@ -166,9 +185,18 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                             ),
                           ),
                           const SizedBox(width: 4),
-                          const CloudStatusBadge(
-                            isCloudConnected: false,
-                            size: 14,
+                          CloudStatusBadge(
+                            status: cloudStatus,
+                            size: 15,
+                            onTap: () {
+                              if (auth.isSignedIn) {
+                                ref
+                                    .read(cloudAuthProvider.notifier)
+                                    .triggerSync(retryFailed: true);
+                              } else {
+                                notifier.openDesktopSettings();
+                              }
+                            },
                           ),
                         ],
                       ),
@@ -453,29 +481,29 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                 borderRadius: BorderRadius.circular(22),
                 boxShadow: [
                   BoxShadow(
-                    color: p.accentEnd.withValues(alpha: 0.30),
-                    blurRadius: 12,
-                    offset: const Offset(0, 4),
+                    color: Colors.black.withValues(alpha: 0.16),
+                    blurRadius: 10,
+                    offset: const Offset(0, 3),
                   ),
                 ],
               ),
-              child: const Row(
+              child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.add_rounded, color: Colors.white, size: 19),
-                  SizedBox(width: 4),
+                  Icon(Icons.add_rounded, color: p.onAccent, size: 19),
+                  const SizedBox(width: 4),
                   Text(
                     '导入',
                     style: TextStyle(
-                      color: Colors.white,
+                      color: p.onAccent,
                       fontWeight: FontWeight.w600,
                       fontSize: 14,
                     ),
                   ),
-                  SizedBox(width: 2),
+                  const SizedBox(width: 2),
                   Icon(
                     Icons.keyboard_arrow_down_rounded,
-                    color: Colors.white,
+                    color: p.onAccent,
                     size: 18,
                   ),
                 ],
@@ -626,6 +654,55 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     );
   }
 
+  Widget _buildSyncAlertBanner(
+    BuildContext context,
+    MemeSyncPalette p,
+    List<MemeRecord> allMemes, {
+    required bool isMobile,
+  }) {
+    final conflicts = allMemes.where((m) => m.hasConflict).toList();
+    final auth = ref.watch(cloudAuthProvider);
+    if (conflicts.isEmpty && auth.authNotice == null) {
+      return const SizedBox.shrink();
+    }
+
+    final pad = isMobile
+        ? const EdgeInsets.fromLTRB(14, 6, 14, 4)
+        : const EdgeInsets.fromLTRB(24, 0, 24, 10);
+
+    return Padding(
+      padding: pad,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: p.warningAmber.withValues(alpha: 0.14),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: p.warningAmber.withValues(alpha: 0.5)),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.warning_amber_rounded, size: 18, color: p.warningAmber),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                conflicts.isNotEmpty
+                    ? '有 ${conflicts.length} 个条目存在云同步冲突，请手动选择保留版本。'
+                    : auth.authNotice!,
+                style: TextStyle(fontSize: 12.5, color: p.textPrimary),
+              ),
+            ),
+            if (conflicts.isNotEmpty)
+              TextButton(
+                onPressed: () =>
+                    LibraryActions.resolveConflict(context, ref, conflicts.first),
+                child: const Text('立即处理'),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildTrashBanner(MemeSyncPalette p) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 0, 24, 10),
@@ -694,9 +771,18 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        const CloudStatusBadge(
-                          isCloudConnected: false,
+                        CloudStatusBadge(
+                          status: ref.watch(cloudBadgeStatusProvider),
                           size: 18,
+                          onTap: () {
+                            if (ref.read(cloudAuthProvider).isSignedIn) {
+                              ref
+                                  .read(cloudAuthProvider.notifier)
+                                  .triggerSync(retryFailed: true);
+                            } else {
+                              notifier.setMobileBottomTab(2);
+                            }
+                          },
                         ),
                         const Spacer(),
                         IconButton(
@@ -766,6 +852,8 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                   else
                     _buildMobileTypeChips(context, p, ui),
 
+                  _buildSyncAlertBanner(context, p, allMemes, isMobile: true),
+
                   // 3-column square grid matching mockup
                   Expanded(
                     child: items.isEmpty
@@ -792,7 +880,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                 shape: BoxShape.circle,
                 boxShadow: [
                   BoxShadow(
-                    color: p.accentEnd.withValues(alpha: 0.4),
+                    color: Colors.black.withValues(alpha: 0.24),
                     blurRadius: 14,
                     offset: const Offset(0, 6),
                   ),
@@ -804,9 +892,9 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                 child: InkWell(
                   customBorder: const CircleBorder(),
                   onTap: () => _showMobileImportSheet(context, ui),
-                  child: const Icon(
+                  child: Icon(
                     Icons.add_rounded,
-                    color: Colors.white,
+                    color: p.onAccent,
                     size: 28,
                   ),
                 ),
@@ -976,7 +1064,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                           items[i].icon,
                           size: 23,
                           color: ui.mobileBottomTab == i
-                              ? p.accentStart
+                              ? p.textPrimary
                               : p.textSecondary,
                         ),
                         const SizedBox(height: 3),
@@ -985,10 +1073,10 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: ui.mobileBottomTab == i
-                                ? FontWeight.w600
+                                ? FontWeight.w700
                                 : FontWeight.w500,
                             color: ui.mobileBottomTab == i
-                                ? p.accentStart
+                                ? p.textPrimary
                                 : p.textSecondary,
                           ),
                         ),
@@ -1333,7 +1421,7 @@ class _FilterPill extends StatelessWidget {
             style: TextStyle(
               fontSize: compact ? 12.5 : 13,
               fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-              color: selected ? Colors.white : p.pillInactiveFg,
+              color: selected ? p.onAccent : p.pillInactiveFg,
             ),
           ),
         ),

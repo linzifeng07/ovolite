@@ -9,7 +9,9 @@ import '../core/models/meme_item.dart';
 import '../core/storage/account_storage.dart';
 import '../core/storage/backup_service.dart';
 import '../core/storage/ios_photos_picker.dart';
+import '../features/auth/cloud_auth_controller.dart';
 import '../features/library/library_service.dart';
+import '../features/library/widgets/brand_logo.dart';
 
 const String _kPrefTheme = 'app_theme_mode';
 const String _kPrefDesktopCopyMode = 'desktop_copy_mode';
@@ -35,10 +37,15 @@ class AppEnvironment {
   final List<String> initialCategories;
 }
 
-/// Initializes local account-scoped storage and Drift SQLite database.
-/// Overridden in tests with isolated temp directories and in-memory SQLite.
+/// Initializes account-isolated local storage & Drift SQLite database.
+/// Automatically switches between `accounts/local_offline` and `accounts/<uid>`
+/// when signing in or out of Supabase.
 final appEnvironmentProvider = FutureProvider<AppEnvironment>((ref) async {
-  final storage = await AccountStorage.openDefault();
+  final authState = ref.watch(cloudAuthProvider);
+  final accountScope =
+      authState.isSignedIn ? authState.userId! : AccountStorage.defaultOfflineScope;
+
+  final storage = await AccountStorage.openDefault(accountScope: accountScope);
   final db = AppDatabase.forFile(storage.databaseFile);
   ref.onDispose(db.close);
 
@@ -49,6 +56,16 @@ final appEnvironmentProvider = FutureProvider<AppEnvironment>((ref) async {
     storage: storage,
     thumbnailer: thumbnailer,
   );
+
+  final authController = ref.read(cloudAuthProvider.notifier);
+  if (authState.isSignedIn) {
+    authController.attachAccountStorage(
+      db: db,
+      storage: storage,
+      thumbnailer: thumbnailer,
+    );
+  }
+
   final service = LibraryService(
     db: db,
     storage: storage,
@@ -56,6 +73,11 @@ final appEnvironmentProvider = FutureProvider<AppEnvironment>((ref) async {
     clipboard: clipboard,
     backupService: backupService,
     iosPhotosPicker: IosPhotosGifPicker(),
+    accountUserId: authState.userId,
+    syncEngineGetter: () => ref.read(cloudAuthProvider.notifier).activeEngine,
+    onMutationQueued: () {
+      Future.microtask(() => ref.read(cloudAuthProvider.notifier).triggerSync());
+    },
   );
 
   final themeRaw = await db.getPreference(_kPrefTheme);
@@ -90,6 +112,30 @@ final libraryServiceProvider = Provider<LibraryService>((ref) {
 final allMemesProvider = StreamProvider<List<MemeRecord>>((ref) {
   final env = ref.watch(appEnvironmentProvider).requireValue;
   return env.db.watchAllMemes();
+});
+
+final pendingOutboxCountProvider = StreamProvider<int>((ref) {
+  final env = ref.watch(appEnvironmentProvider).asData?.value;
+  if (env == null) return Stream.value(0);
+  return env.db.watchPendingOutboxCount();
+});
+
+final cloudBadgeStatusProvider = Provider<CloudBadgeStatus>((ref) {
+  final auth = ref.watch(cloudAuthProvider);
+  if (!auth.isSignedIn) return CloudBadgeStatus.offline;
+  if (auth.isSyncing) return CloudBadgeStatus.syncing;
+
+  final memes = ref.watch(allMemesProvider).asData?.value ?? const [];
+  if (memes.any((m) => m.hasConflict)) return CloudBadgeStatus.conflict;
+  if (auth.syncError != null ||
+      memes.any((m) => m.syncState == MemeSyncState.failed)) {
+    return CloudBadgeStatus.error;
+  }
+  final pending = ref.watch(pendingOutboxCountProvider).asData?.value ?? 0;
+  if (pending > 0 || memes.any((m) => m.syncState == MemeSyncState.pending)) {
+    return CloudBadgeStatus.pending;
+  }
+  return CloudBadgeStatus.synced;
 });
 
 class ThemePreferenceNotifier extends Notifier<AppThemePreference> {

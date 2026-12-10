@@ -17,6 +17,7 @@ class MemesCache extends Table {
   TextColumn get textContent => text().nullable()();
   TextColumn get sha256 => text().unique()();
   TextColumn get objectPath => text().nullable()();
+  TextColumn get thumbObjectPath => text().nullable()();
   IntColumn get byteSize => integer().nullable()();
   IntColumn get width => integer().nullable()();
   IntColumn get height => integer().nullable()();
@@ -105,7 +106,7 @@ class AppDatabase extends _$AppDatabase {
   }
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -113,7 +114,9 @@ class AppDatabase extends _$AppDatabase {
           await m.createAll();
         },
         onUpgrade: (m, from, to) async {
-          // Reserved for future schema migrations (Stage 2+).
+          if (from < 2) {
+            await m.addColumn(memesCache, memesCache.thumbObjectPath);
+          }
         },
       );
 
@@ -125,6 +128,7 @@ class AppDatabase extends _$AppDatabase {
       textContent: row.textContent,
       sha256: row.sha256,
       objectPath: row.objectPath,
+      thumbObjectPath: row.thumbObjectPath,
       byteSize: row.byteSize,
       width: row.width,
       height: row.height,
@@ -281,6 +285,168 @@ class AppDatabase extends _$AppDatabase {
       AppPreferencesCompanion(
         prefKey: Value(key),
         prefValue: Value(value),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Stage 2: Outbox, Cloud Snapshot Reconciliation & SyncState DAOs
+  // ---------------------------------------------------------------------------
+  Future<void> enqueueOutbox(OutboxEntriesCompanion entry) async {
+    await into(outboxEntries).insert(entry);
+  }
+
+  Future<List<OutboxEntry>> getPendingOutboxEntries() async {
+    final q = select(outboxEntries)
+      ..orderBy([
+        (t) => OrderingTerm(expression: t.createdAt, mode: OrderingMode.asc),
+      ]);
+    return q.get();
+  }
+
+  Stream<int> watchPendingOutboxCount() {
+    return select(outboxEntries).watch().map((rows) => rows.length);
+  }
+
+  Future<bool> hasPendingOutboxForMeme(String memeId) async {
+    final rows = await (select(outboxEntries)
+          ..where((t) => t.memeId.equals(memeId)))
+        .get();
+    return rows.isNotEmpty;
+  }
+
+  Future<void> markOutboxInProgress(String operationId) async {
+    await (update(outboxEntries)..where((t) => t.operationId.equals(operationId)))
+        .write(
+      OutboxEntriesCompanion(
+        status: const Value('in_progress'),
+        updatedAt: Value(DateTime.now().toUtc()),
+      ),
+    );
+  }
+
+  Future<void> markOutboxFailed({
+    required String operationId,
+    required String error,
+  }) async {
+    final existing = await (select(outboxEntries)
+          ..where((t) => t.operationId.equals(operationId)))
+        .getSingleOrNull();
+    if (existing == null) return;
+    await (update(outboxEntries)..where((t) => t.operationId.equals(operationId)))
+        .write(
+      OutboxEntriesCompanion(
+        status: const Value('failed'),
+        retryCount: Value(existing.retryCount + 1),
+        lastError: Value(error),
+        updatedAt: Value(DateTime.now().toUtc()),
+      ),
+    );
+  }
+
+  Future<void> deleteOutboxEntry(String operationId) async {
+    await (delete(outboxEntries)..where((t) => t.operationId.equals(operationId)))
+        .go();
+  }
+
+  Future<void> deleteOutboxForMeme(String memeId) async {
+    await (delete(outboxEntries)..where((t) => t.memeId.equals(memeId))).go();
+  }
+
+  Future<void> resetFailedOutboxToPending() async {
+    await (update(outboxEntries)..where((t) => t.status.equals('failed'))).write(
+      OutboxEntriesCompanion(
+        status: const Value('pending'),
+        updatedAt: Value(DateTime.now().toUtc()),
+      ),
+    );
+  }
+
+  Future<void> updateSyncStateFields({
+    required String id,
+    required MemeSyncState syncState,
+    int? revision,
+    String? userId,
+    String? objectPath,
+    String? thumbObjectPath,
+    DateTime? updatedAt,
+    DateTime? deletedAt,
+    bool setDeletedAt = false,
+    String? conflictRemoteJson,
+    bool setConflictRemoteJson = false,
+  }) async {
+    await (update(memesCache)..where((t) => t.id.equals(id))).write(
+      MemesCacheCompanion(
+        syncState: Value(syncState.dbValue),
+        revision: revision != null ? Value(revision) : const Value.absent(),
+        userId: userId != null ? Value(userId) : const Value.absent(),
+        objectPath:
+            objectPath != null ? Value(objectPath) : const Value.absent(),
+        thumbObjectPath: thumbObjectPath != null
+            ? Value(thumbObjectPath)
+            : const Value.absent(),
+        updatedAt: updatedAt != null ? Value(updatedAt) : const Value.absent(),
+        deletedAt: setDeletedAt ? Value(deletedAt) : const Value.absent(),
+        conflictRemoteJson: setConflictRemoteJson
+            ? Value(conflictRemoteJson)
+            : const Value.absent(),
+      ),
+    );
+  }
+
+  Future<void> updateDownloadState({
+    required String id,
+    required MemeDownloadState downloadState,
+    String? localOriginalRelPath,
+    String? localThumbRelPath,
+    String? thumbObjectPath,
+  }) async {
+    await (update(memesCache)..where((t) => t.id.equals(id))).write(
+      MemesCacheCompanion(
+        downloadState: Value(downloadState.dbValue),
+        localOriginalRelPath: localOriginalRelPath != null
+            ? Value(localOriginalRelPath)
+            : const Value.absent(),
+        localThumbRelPath: localThumbRelPath != null
+            ? Value(localThumbRelPath)
+            : const Value.absent(),
+        thumbObjectPath: thumbObjectPath != null
+            ? Value(thumbObjectPath)
+            : const Value.absent(),
+      ),
+    );
+  }
+
+  Future<void> upsertCloudRow(MemesCacheCompanion companion) async {
+    await into(memesCache).insertOnConflictUpdate(companion);
+  }
+
+  Future<void> deleteMemeRowById(String id) async {
+    await (delete(memesCache)..where((t) => t.id.equals(id))).go();
+  }
+
+  Future<SyncState?> getSyncState(String accountId) {
+    return (select(syncStates)..where((t) => t.accountId.equals(accountId)))
+        .getSingleOrNull();
+  }
+
+  Stream<SyncState?> watchSyncState(String accountId) {
+    return (select(syncStates)..where((t) => t.accountId.equals(accountId)))
+        .watchSingleOrNull();
+  }
+
+  Future<void> saveSyncState({
+    required String accountId,
+    DateTime? lastSyncedAt,
+    required String status,
+    String? lastError,
+  }) async {
+    await into(syncStates).insertOnConflictUpdate(
+      SyncStatesCompanion(
+        accountId: Value(accountId),
+        lastSyncedAt: Value(lastSyncedAt),
+        status: Value(status),
+        lastError: Value(lastError),
       ),
     );
   }

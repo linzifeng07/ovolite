@@ -217,6 +217,7 @@ class MemeRecord {
     this.textContent,
     required this.sha256,
     this.objectPath,
+    this.thumbObjectPath,
     this.byteSize,
     this.width,
     this.height,
@@ -245,6 +246,7 @@ class MemeRecord {
   final String? textContent;
   final String sha256;
   final String? objectPath;
+  final String? thumbObjectPath;
   final int? byteSize;
   final int? width;
   final int? height;
@@ -269,6 +271,12 @@ class MemeRecord {
   bool get isGif => itemType == MemeItemType.gif;
   bool get isKaomoji => itemType == MemeItemType.kaomoji;
   bool get isDeleted => deletedAt != null;
+  bool get hasConflict => syncState == MemeSyncState.conflict;
+  bool get needsDownload =>
+      isGif &&
+      (downloadState != MemeDownloadState.cached ||
+          localOriginalRelPath == null ||
+          localOriginalRelPath!.isEmpty);
 
   int get remainingTrashDays {
     final deleted = deletedAt;
