@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -101,12 +102,19 @@ final appEnvironmentProvider = FutureProvider<AppEnvironment>((ref) async {
     } catch (_) {}
   }
 
+  final defaultDesktopCopyMode = Platform.isMacOS
+      ? DesktopCopyMode.fileReference
+      : DesktopCopyMode.rawGifBytes;
+
   return AppEnvironment(
     storage: storage,
     db: db,
     libraryService: service,
     initialTheme: AppThemePreference.fromPref(themeRaw),
-    initialDesktopCopyMode: DesktopCopyMode.fromPref(copyModeRaw),
+    initialDesktopCopyMode: DesktopCopyMode.fromPref(
+      copyModeRaw,
+      fallback: defaultDesktopCopyMode,
+    ),
     initialCategories: categories,
   );
 });
@@ -171,8 +179,10 @@ class DesktopCopyModeNotifier extends Notifier<DesktopCopyMode> {
   @override
   DesktopCopyMode build() {
     final envAsync = ref.watch(appEnvironmentProvider);
-    return envAsync.asData?.value.initialDesktopCopyMode ??
-        DesktopCopyMode.rawGifBytes;
+    final fallback = Platform.isMacOS
+        ? DesktopCopyMode.fileReference
+        : DesktopCopyMode.rawGifBytes;
+    return envAsync.asData?.value.initialDesktopCopyMode ?? fallback;
   }
 
   Future<void> setMode(DesktopCopyMode mode) async {

@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
 import '../../app/providers.dart';
+import '../../app/theme.dart';
 import '../../core/models/meme_item.dart';
 import '../../core/storage/drag_drop_importer.dart';
 import '../auth/cloud_auth_controller.dart';
@@ -14,6 +15,7 @@ import '../sync/conflict_dialog.dart';
 import '../sync/sync_engine.dart';
 import 'library_service.dart';
 import 'widgets/dialogs.dart';
+import 'widgets/liquid_glass.dart';
 
 /// Shared UI action handlers used across both desktop and mobile layouts.
 class LibraryActions {
@@ -527,128 +529,185 @@ class LibraryActions {
       return;
     }
 
-    // Mobile / long-press bottom sheet
+    // Mobile / long-press floating Liquid Glass bottom sheet
+    final palette = MemeSyncPalette.of(context);
     await showModalBottomSheet<void>(
       context: context,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              title: Text(
-                meme.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-              subtitle: Text(
-                meme.isGif
-                    ? 'GIF · ${meme.width ?? "?"}×${meme.height ?? "?"} · ${meme.frameCount ?? "?"} 帧'
-                    : '颜文字 · ${meme.textContent ?? ""}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      barrierColor: Colors.black.withValues(alpha: 0.24),
+      builder: (ctx) {
+        final bottomInset = MediaQuery.paddingOf(ctx).bottom;
+        return Padding(
+          padding: EdgeInsets.fromLTRB(12, 0, 12, bottomInset + 10),
+          child: LiquidGlass(
+            blurSigma: 28,
+            style: LiquidGlassStyle.regular,
+            borderRadius: BorderRadius.circular(30),
+            padding: const EdgeInsets.fromLTRB(8, 10, 8, 10),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 38,
+                  height: 4.5,
+                  margin: const EdgeInsets.only(bottom: 6),
+                  decoration: BoxDecoration(
+                    color: palette.textSecondary.withValues(alpha: 0.35),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+                ListTile(
+                  title: Text(
+                    meme.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text(
+                    meme.isGif
+                        ? 'GIF · ${meme.width ?? "?"}×${meme.height ?? "?"} · ${meme.frameCount ?? "?"} 帧'
+                        : '颜文字 · ${meme.textContent ?? ""}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: Divider(
+                    height: 1,
+                    color: palette.border.withValues(alpha: 0.55),
+                  ),
+                ),
+                if (!meme.isDeleted) ...[
+                  ListTile(
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    leading: Icon(
+                      meme.isGif ? Icons.gif_box_outlined : Icons.copy_rounded,
+                    ),
+                    title: Text(meme.isGif ? '复制 GIF 原始字节' : '复制颜文字'),
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      _dispatchMenuAction(context, ref, meme, 'copy_raw', service);
+                    },
+                  ),
+                  if (meme.isGif && Platform.isIOS)
+                    ListTile(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      leading: const Icon(Icons.ios_share_rounded),
+                      title: const Text('系统分享原始 GIF'),
+                      subtitle: const Text('绕过部分软件剪贴板限制，不写回相册'),
+                      onTap: () {
+                        Navigator.of(ctx).pop();
+                        _dispatchMenuAction(context, ref, meme, 'share', service);
+                      },
+                    ),
+                  if (meme.isGif && (Platform.isMacOS || Platform.isWindows))
+                    ListTile(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      leading: const Icon(Icons.insert_drive_file_outlined),
+                      title: const Text('复制文件引用'),
+                      onTap: () {
+                        Navigator.of(ctx).pop();
+                        _dispatchMenuAction(
+                          context,
+                          ref,
+                          meme,
+                          'copy_file',
+                          service,
+                        );
+                      },
+                    ),
+                  ListTile(
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    leading: Icon(
+                      meme.isFavorite
+                          ? Icons.favorite_rounded
+                          : Icons.favorite_border_rounded,
+                    ),
+                    title: Text(meme.isFavorite ? '取消收藏' : '加入收藏'),
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      _dispatchMenuAction(context, ref, meme, 'fav', service);
+                    },
+                  ),
+                  ListTile(
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    leading: const Icon(Icons.edit_outlined),
+                    title: const Text('编辑名称、分类与标签'),
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      _dispatchMenuAction(context, ref, meme, 'detail', service);
+                    },
+                  ),
+                  if (meme.isGif)
+                    ListTile(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      leading: const Icon(Icons.download_rounded),
+                      title: const Text('导出原始 GIF'),
+                      onTap: () {
+                        Navigator.of(ctx).pop();
+                        _dispatchMenuAction(context, ref, meme, 'export', service);
+                      },
+                    ),
+                  ListTile(
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    leading: Icon(
+                      Icons.delete_outline_rounded,
+                      color: Colors.red.shade400,
+                    ),
+                    title: Text(
+                      '移入回收站',
+                      style: TextStyle(color: Colors.red.shade400),
+                    ),
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      _dispatchMenuAction(context, ref, meme, 'delete', service);
+                    },
+                  ),
+                ] else ...[
+                  ListTile(
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    leading: const Icon(Icons.restore_from_trash_rounded),
+                    title: const Text('恢复到表情库'),
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      _dispatchMenuAction(context, ref, meme, 'restore', service);
+                    },
+                  ),
+                  ListTile(
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    leading: const Icon(Icons.info_outline_rounded),
+                    title: const Text('查看详情'),
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      _dispatchMenuAction(context, ref, meme, 'detail', service);
+                    },
+                  ),
+                ],
+              ],
             ),
-            const Divider(height: 1),
-            if (!meme.isDeleted) ...[
-              ListTile(
-                leading: Icon(
-                  meme.isGif ? Icons.gif_box_outlined : Icons.copy_rounded,
-                ),
-                title: Text(meme.isGif ? '复制 GIF 原始字节' : '复制颜文字'),
-                onTap: () {
-                  Navigator.of(ctx).pop();
-                  _dispatchMenuAction(context, ref, meme, 'copy_raw', service);
-                },
-              ),
-              if (meme.isGif && Platform.isIOS)
-                ListTile(
-                  leading: const Icon(Icons.ios_share_rounded),
-                  title: const Text('系统分享原始 GIF'),
-                  onTap: () {
-                    Navigator.of(ctx).pop();
-                    _dispatchMenuAction(context, ref, meme, 'share', service);
-                  },
-                ),
-              if (meme.isGif && (Platform.isMacOS || Platform.isWindows))
-                ListTile(
-                  leading: const Icon(Icons.insert_drive_file_outlined),
-                  title: const Text('复制文件引用'),
-                  onTap: () {
-                    Navigator.of(ctx).pop();
-                    _dispatchMenuAction(
-                      context,
-                      ref,
-                      meme,
-                      'copy_file',
-                      service,
-                    );
-                  },
-                ),
-              ListTile(
-                leading: Icon(
-                  meme.isFavorite
-                      ? Icons.favorite_rounded
-                      : Icons.favorite_border_rounded,
-                ),
-                title: Text(meme.isFavorite ? '取消收藏' : '加入收藏'),
-                onTap: () {
-                  Navigator.of(ctx).pop();
-                  _dispatchMenuAction(context, ref, meme, 'fav', service);
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.edit_outlined),
-                title: const Text('编辑名称、分类与标签'),
-                onTap: () {
-                  Navigator.of(ctx).pop();
-                  _dispatchMenuAction(context, ref, meme, 'detail', service);
-                },
-              ),
-              if (meme.isGif)
-                ListTile(
-                  leading: const Icon(Icons.download_rounded),
-                  title: const Text('导出原始 GIF'),
-                  onTap: () {
-                    Navigator.of(ctx).pop();
-                    _dispatchMenuAction(context, ref, meme, 'export', service);
-                  },
-                ),
-              ListTile(
-                leading: Icon(
-                  Icons.delete_outline_rounded,
-                  color: Colors.red.shade400,
-                ),
-                title: Text(
-                  '移入回收站',
-                  style: TextStyle(color: Colors.red.shade400),
-                ),
-                onTap: () {
-                  Navigator.of(ctx).pop();
-                  _dispatchMenuAction(context, ref, meme, 'delete', service);
-                },
-              ),
-            ] else ...[
-              ListTile(
-                leading: const Icon(Icons.restore_from_trash_rounded),
-                title: const Text('恢复到表情库'),
-                onTap: () {
-                  Navigator.of(ctx).pop();
-                  _dispatchMenuAction(context, ref, meme, 'restore', service);
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.info_outline_rounded),
-                title: const Text('查看详情'),
-                onTap: () {
-                  Navigator.of(ctx).pop();
-                  _dispatchMenuAction(context, ref, meme, 'detail', service);
-                },
-              ),
-            ],
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 

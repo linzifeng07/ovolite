@@ -149,7 +149,7 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
                 const SizedBox(height: 8),
                 Text(
                   Platform.isMacOS
-                      ? 'macOS：原始字节写入 com.compuserve.gif；文件引用写入 public.file-url。'
+                      ? 'macOS（推荐并默认使用 GIF 文件引用）：文件引用写入 public.file-url（X 网页版 / iMessage / 微信 / QQ 均可识别动图）；原始字节仅写入 com.compuserve.gif。'
                       : 'Windows：原始字节写入注册格式 "GIF"；文件引用写入 CF_HDROP（微信/QQ 桌面端常用）。',
                   style: TextStyle(fontSize: 12, color: p.textSecondary),
                 ),

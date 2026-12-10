@@ -123,10 +123,13 @@ enum DesktopCopyMode {
   const DesktopCopyMode(this.prefValue);
   final String prefValue;
 
-  static DesktopCopyMode fromPref(String? value) {
-    return value == fileReference.prefValue
-        ? DesktopCopyMode.fileReference
-        : DesktopCopyMode.rawGifBytes;
+  static DesktopCopyMode fromPref(
+    String? value, {
+    DesktopCopyMode fallback = DesktopCopyMode.rawGifBytes,
+  }) {
+    if (value == fileReference.prefValue) return DesktopCopyMode.fileReference;
+    if (value == rawGifBytes.prefValue) return DesktopCopyMode.rawGifBytes;
+    return fallback;
   }
 }
 
