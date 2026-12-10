@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -858,10 +859,11 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
   }
 
   // ---------------------------------------------------------------------------
-  // MOBILE SHELL (Apple iOS 26 Liquid Glass Header + Floating Glass Pill Dock)
+  // MOBILE SHELL (Authentic Apple iOS 26 Floating Liquid Glass Architecture)
   // ---------------------------------------------------------------------------
   Widget _buildMobileShell(BuildContext context) {
     final p = MemeSyncPalette.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final ui = ref.watch(libraryUiProvider);
     final counts = ref.watch(libraryCountsProvider);
     final notifier = ref.read(libraryUiProvider.notifier);
@@ -876,236 +878,255 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
     final topSafe = MediaQuery.paddingOf(context).top;
     final bottomSafe = MediaQuery.paddingOf(context).bottom;
 
-    // Height of floating top glass header so grid begins cleanly below it and
-    // scrolls smoothly underneath with real frosted blur!
+    // Clearance so the first row of cards begins neatly beneath the separated
+    // floating Liquid Glass pills and scrolls directly behind them with real
+    // iOS 26 UIGlassEffect optical refraction!
     final double headerClearance = topSafe +
-        (ui.mobileBottomTab == 0 ? 154.0 : 108.0) +
-        (ui.mobileSearchVisible ? 48.0 : 0.0);
+        (ui.mobileBottomTab == 0 ? 152.0 : 108.0) +
+        (ui.mobileSearchVisible ? 52.0 : 0.0);
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      extendBody: true,
-      body: LiquidGlassCanvasBackdrop(
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            // Layer 1: Scrollable main grid or settings flowing behind glass bars
-            if (isSettingsTab)
-              Padding(
-                padding: EdgeInsets.only(top: topSafe),
-                child: const SettingsView(),
-              )
-            else if (items.isEmpty)
-              Padding(
-                padding: EdgeInsets.only(top: headerClearance * 0.55),
-                child: _buildEmptyState(context, p, ui, isMobile: true),
-              )
-            else
-              _buildMemeGrid(
-                context,
-                items: items,
-                crossAxisCount: 3,
-                spacing: 10,
-                borderRadius: 16,
-                padding: EdgeInsets.fromLTRB(
-                  14,
-                  headerClearance,
-                  14,
-                  bottomSafe + 102,
+    final overlayStyle = isDark
+        ? SystemUiOverlayStyle.light.copyWith(
+            statusBarColor: Colors.transparent,
+            systemNavigationBarColor: Colors.transparent,
+          )
+        : SystemUiOverlayStyle.dark.copyWith(
+            statusBarColor: Colors.transparent,
+            systemNavigationBarColor: Colors.transparent,
+          );
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: overlayStyle,
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        extendBody: true,
+        extendBodyBehindAppBar: true,
+        body: LiquidGlassCanvasBackdrop(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              // Layer 1: Edge-to-edge scrolling content flowing behind Liquid Glass chrome
+              if (isSettingsTab)
+                Padding(
+                  padding: EdgeInsets.only(top: topSafe),
+                  child: const SettingsView(),
+                )
+              else if (items.isEmpty)
+                Padding(
+                  padding: EdgeInsets.only(top: headerClearance * 0.55),
+                  child: _buildEmptyState(context, p, ui, isMobile: true),
+                )
+              else
+                _buildMemeGrid(
+                  context,
+                  items: items,
+                  crossAxisCount: 3,
+                  spacing: 10,
+                  borderRadius: 16,
+                  padding: EdgeInsets.fromLTRB(
+                    14,
+                    headerClearance,
+                    14,
+                    bottomSafe + 102,
+                  ),
                 ),
-              ),
 
-            // Layer 2: Floating Apple Liquid Glass Top Header
-            if (!isSettingsTab)
+              // Subtle top & bottom safe-area scroll edge softeners (Apple iOS 26 scrollEdgeEffect)
               Positioned(
-                top: topSafe + 8,
-                left: 12,
-                right: 12,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    LiquidGlass(
-                      blurSigma: 26,
-                      borderRadius: BorderRadius.circular(24),
-                      padding: const EdgeInsets.fromLTRB(12, 8, 8, 10),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Row(
-                            children: [
-                              const MemeSyncLogoIcon(size: 32),
-                              const SizedBox(width: 10),
-                              Text(
-                                'ovolite',
-                                style: TextStyle(
-                                  fontSize: 19,
-                                  fontWeight: FontWeight.w800,
-                                  color: p.textPrimary,
-                                  letterSpacing: -0.4,
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              CloudStatusBadge(
-                                status: ref.watch(cloudBadgeStatusProvider),
-                                size: 18,
-                                onTap: () {
-                                  if (ref.read(cloudAuthProvider).isSignedIn) {
-                                    ref
-                                        .read(cloudAuthProvider.notifier)
-                                        .triggerSync(retryFailed: true);
-                                  } else {
-                                    notifier.setMobileBottomTab(2);
-                                  }
-                                },
-                              ),
-                              const Spacer(),
-                              IconButton(
-                                tooltip: '搜索',
-                                visualDensity: VisualDensity.compact,
-                                onPressed: () {
-                                  if (ui.mobileSearchVisible) {
-                                    _searchCtrl.clear();
-                                  }
-                                  notifier.toggleMobileSearch();
-                                },
-                                icon: Icon(
-                                  ui.mobileSearchVisible
-                                      ? Icons.close_rounded
-                                      : Icons.search_rounded,
-                                  color: p.textPrimary,
-                                  size: 21,
-                                ),
-                              ),
-                            ],
-                          ),
-
-                          if (ui.mobileSearchVisible)
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(0, 6, 4, 4),
-                              child: Container(
-                                height: 38,
-                                decoration: BoxDecoration(
-                                  color: p.inputFill.withValues(alpha: 0.78),
-                                  borderRadius: BorderRadius.circular(19),
-                                  border: Border.all(color: p.border),
-                                ),
-                                child: TextField(
-                                  controller: _searchCtrl,
-                                  autofocus: true,
-                                  onChanged: notifier.setSearchQuery,
-                                  style: TextStyle(
-                                    fontSize: 13.5,
-                                    color: p.textPrimary,
-                                  ),
-                                  decoration: InputDecoration(
-                                    hintText: '搜索表情包、分类或标签...',
-                                    hintStyle: TextStyle(
-                                      color: p.textSecondary,
-                                      fontSize: 13,
-                                    ),
-                                    prefixIcon: Icon(
-                                      Icons.search_rounded,
-                                      size: 17,
-                                      color: p.textSecondary,
-                                    ),
-                                    border: InputBorder.none,
-                                    enabledBorder: InputBorder.none,
-                                    focusedBorder: InputBorder.none,
-                                    filled: false,
-                                    contentPadding:
-                                        const EdgeInsets.symmetric(vertical: 9),
-                                  ),
-                                ),
-                              ),
-                            ),
-
-                          if (ui.mobileBottomTab == 0) ...[
-                            const SizedBox(height: 8),
-                            _buildMobileSegmentedTabs(p, ui),
-                          ],
-
-                          const SizedBox(height: 8),
-                          if (ui.mobileBottomTab == 0 && ui.mobileTopTab == 2)
-                            _buildMobileCategoryChips(context, p, ui, counts)
-                          else
-                            _buildMobileTypeChips(context, p, ui),
+                top: 0,
+                left: 0,
+                right: 0,
+                height: topSafe + 42,
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          p.canvas.withValues(alpha: isDark ? 0.72 : 0.78),
+                          p.canvas.withValues(alpha: 0.0),
                         ],
                       ),
                     ),
-                    _buildSyncAlertBanner(
-                      context,
-                      p,
-                      allMemes,
-                      isMobile: true,
+                  ),
+                ),
+              ),
+              Positioned(
+                bottom: 0,
+                left: 0,
+                right: 0,
+                height: bottomSafe + 48,
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.bottomCenter,
+                        end: Alignment.topCenter,
+                        colors: [
+                          p.canvas.withValues(alpha: isDark ? 0.62 : 0.68),
+                          p.canvas.withValues(alpha: 0.0),
+                        ],
+                      ),
                     ),
-                  ],
+                  ),
                 ),
               ),
 
-            // Layer 3: Signature iOS 26 Floating Liquid Glass Bottom Pill Dock + Companion '+' Orb
-            Positioned(
-              left: 16,
-              right: 16,
-              bottom: bottomSafe + 12,
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _buildMobileFloatingGlassDock(p, ui),
+              // Layer 2: Separated Airy Apple iOS 26 Floating Liquid Glass Top Chrome
+              if (!isSettingsTab)
+                Positioned(
+                  top: topSafe + 8,
+                  left: 14,
+                  right: 14,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Row 1: Floating Brand Liquid Glass Capsule + Circular Native Glass Search Orb
+                      Row(
+                        children: [
+                          LiquidGlass(
+                            isCapsule: true,
+                            blurSigma: 26,
+                            style: LiquidGlassStyle.regular,
+                            padding: const EdgeInsets.fromLTRB(7, 5, 13, 5),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const MemeSyncLogoIcon(size: 30),
+                                const SizedBox(width: 9),
+                                Text(
+                                  'ovolite',
+                                  style: TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w800,
+                                    color: p.textPrimary,
+                                    letterSpacing: -0.4,
+                                  ),
+                                ),
+                                const SizedBox(width: 7),
+                                CloudStatusBadge(
+                                  status: ref.watch(cloudBadgeStatusProvider),
+                                  size: 17,
+                                  onTap: () {
+                                    if (ref.read(cloudAuthProvider).isSignedIn) {
+                                      ref
+                                          .read(cloudAuthProvider.notifier)
+                                          .triggerSync(retryFailed: true);
+                                    } else {
+                                      notifier.setMobileBottomTab(2);
+                                    }
+                                  },
+                                ),
+                              ],
+                            ),
+                          ),
+                          const Spacer(),
+                          IosLiquidGlassButton(
+                            sfSymbol: ui.mobileSearchVisible
+                                ? 'xmark'
+                                : 'magnifyingglass',
+                            fallbackIcon: ui.mobileSearchVisible
+                                ? Icons.close_rounded
+                                : Icons.search_rounded,
+                            tooltip: ui.mobileSearchVisible ? '关闭搜索' : '搜索',
+                            size: 42,
+                            pointSize: 16.5,
+                            onPressed: () {
+                              if (ui.mobileSearchVisible) {
+                                _searchCtrl.clear();
+                              }
+                              notifier.toggleMobileSearch();
+                            },
+                          ),
+                        ],
+                      ),
+
+                      // Expandable Liquid Glass Search Capsule
+                      if (ui.mobileSearchVisible)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 10),
+                          child: LiquidGlass(
+                            isCapsule: true,
+                            blurSigma: 26,
+                            style: LiquidGlassStyle.regular,
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                            child: SizedBox(
+                              height: 40,
+                              child: TextField(
+                                controller: _searchCtrl,
+                                autofocus: true,
+                                onChanged: notifier.setSearchQuery,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  color: p.textPrimary,
+                                ),
+                                decoration: InputDecoration(
+                                  hintText: '搜索表情包、分类或标签...',
+                                  hintStyle: TextStyle(
+                                    color: p.textSecondary,
+                                    fontSize: 13.5,
+                                  ),
+                                  prefixIcon: Icon(
+                                    Icons.search_rounded,
+                                    size: 18,
+                                    color: p.textSecondary,
+                                  ),
+                                  border: InputBorder.none,
+                                  enabledBorder: InputBorder.none,
+                                  focusedBorder: InputBorder.none,
+                                  filled: false,
+                                  contentPadding:
+                                      const EdgeInsets.symmetric(vertical: 10),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+
+                      // Row 2: Native iOS 26 Liquid Glass Segmented Control (全部 / 收藏 / 分类)
+                      if (ui.mobileBottomTab == 0) ...[
+                        const SizedBox(height: 10),
+                        IosLiquidGlassSegmented(
+                          items: const ['全部', '收藏', '分类'],
+                          selectedIndex: ui.mobileTopTab,
+                          onChanged: notifier.setMobileTopTab,
+                        ),
+                      ],
+
+                      // Row 3: Compact Floating Liquid Glass Filter Strip
+                      const SizedBox(height: 8),
+                      if (ui.mobileBottomTab == 0 && ui.mobileTopTab == 2)
+                        _buildMobileCategoryChips(context, p, ui, counts)
+                      else
+                        _buildMobileTypeChips(context, p, ui),
+
+                      _buildSyncAlertBanner(
+                        context,
+                        p,
+                        allMemes,
+                        isMobile: true,
+                      ),
+                    ],
                   ),
-                  if (!isSettingsTab) ...[
-                    const SizedBox(width: 12),
-                    _buildMobileFloatingAddOrb(context, p, ui),
-                  ],
-                ],
+                ),
+
+              // Layer 3: Signature Native iOS 26 UIGlassContainerEffect Floating Dock + '+' Orb
+              Positioned(
+                left: 16,
+                right: 16,
+                bottom: bottomSafe + 10,
+                child: IosLiquidGlassDock(
+                  selectedIndex: ui.mobileBottomTab,
+                  showAddButton: !isSettingsTab,
+                  onTabSelected: notifier.setMobileBottomTab,
+                  onAddPressed: () => _showMobileImportSheet(context, ui),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
-      ),
-    );
-  }
-
-  Widget _buildMobileSegmentedTabs(MemeSyncPalette p, LibraryUiState ui) {
-    final notifier = ref.read(libraryUiProvider.notifier);
-    const tabs = ['全部', '收藏', '分类'];
-
-    return Container(
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: p.inputFill.withValues(alpha: 0.65),
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Row(
-        children: [
-          for (var i = 0; i < tabs.length; i++)
-            Expanded(
-              child: GestureDetector(
-                onTap: () => notifier.setMobileTopTab(i),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  curve: Curves.easeOutCubic,
-                  padding: const EdgeInsets.symmetric(vertical: 7),
-                  decoration: BoxDecoration(
-                    gradient: ui.mobileTopTab == i ? p.brandGradient : null,
-                    borderRadius: BorderRadius.circular(11),
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    tabs[i],
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: ui.mobileTopTab == i
-                          ? FontWeight.w700
-                          : FontWeight.w500,
-                      color: ui.mobileTopTab == i
-                          ? p.onAccent
-                          : p.textSecondary,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
       ),
     );
   }
@@ -1116,29 +1137,39 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
     LibraryUiState ui,
   ) {
     final notifier = ref.read(libraryUiProvider.notifier);
-    return Row(
-      children: [
-        _FilterPill(
-          label: '全部',
-          compact: true,
-          selected: ui.typeFilter == LibraryTypeFilter.all,
-          onTap: () => notifier.setTypeFilter(LibraryTypeFilter.all),
-        ),
-        const SizedBox(width: 7),
-        _FilterPill(
-          label: 'GIF',
-          compact: true,
-          selected: ui.typeFilter == LibraryTypeFilter.gif,
-          onTap: () => notifier.setTypeFilter(LibraryTypeFilter.gif),
-        ),
-        const SizedBox(width: 7),
-        _FilterPill(
-          label: '颜文字',
-          compact: true,
-          selected: ui.typeFilter == LibraryTypeFilter.kaomoji,
-          onTap: () => notifier.setTypeFilter(LibraryTypeFilter.kaomoji),
-        ),
-      ],
+    return LiquidGlass(
+      isCapsule: true,
+      blurSigma: 22,
+      style: LiquidGlassStyle.regular,
+      padding: const EdgeInsets.all(3),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _FilterPill(
+            label: '全部',
+            compact: true,
+            glassChild: true,
+            selected: ui.typeFilter == LibraryTypeFilter.all,
+            onTap: () => notifier.setTypeFilter(LibraryTypeFilter.all),
+          ),
+          const SizedBox(width: 4),
+          _FilterPill(
+            label: 'GIF',
+            compact: true,
+            glassChild: true,
+            selected: ui.typeFilter == LibraryTypeFilter.gif,
+            onTap: () => notifier.setTypeFilter(LibraryTypeFilter.gif),
+          ),
+          const SizedBox(width: 4),
+          _FilterPill(
+            label: '颜文字',
+            compact: true,
+            glassChild: true,
+            selected: ui.typeFilter == LibraryTypeFilter.kaomoji,
+            onTap: () => notifier.setTypeFilter(LibraryTypeFilter.kaomoji),
+          ),
+        ],
+      ),
     );
   }
 
@@ -1150,134 +1181,42 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
   ) {
     final notifier = ref.read(libraryUiProvider.notifier);
 
-    return SizedBox(
-      height: 32,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        children: [
-          _FilterPill(
-            label: '全部',
-            compact: true,
-            selected: ui.selectedCategory == null,
-            onTap: () => notifier.setMobileTopTab(2),
-          ),
-          const SizedBox(width: 7),
-          for (final cat in counts.allCategories) ...[
-            _FilterPill(
-              label: '$cat (${counts.categoryCounts[cat] ?? 0})',
-              compact: true,
-              selected: ui.selectedCategory == cat,
-              onTap: () => notifier.selectCategory(cat),
-            ),
-            const SizedBox(width: 7),
-          ],
-          _FilterPill(
-            label: '回收站 (${counts.trashCount})',
-            compact: true,
-            selected: ui.selectedCategory == '__TRASH__',
-            onTap: () => notifier.selectCategory('__TRASH__'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildMobileFloatingGlassDock(MemeSyncPalette p, LibraryUiState ui) {
-    final notifier = ref.read(libraryUiProvider.notifier);
-    const items = [
-      (icon: Icons.home_rounded, label: '表情库'),
-      (icon: Icons.schedule_rounded, label: '最近'),
-      (icon: Icons.settings_outlined, label: '设置'),
-    ];
-
     return LiquidGlass(
-      blurSigma: 28,
-      borderRadius: BorderRadius.circular(999),
-      padding: const EdgeInsets.all(5),
-      child: Row(
-        children: [
-          for (var i = 0; i < items.length; i++)
-            Expanded(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => notifier.setMobileBottomTab(i),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  curve: Curves.easeOutCubic,
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  decoration: BoxDecoration(
-                    color: ui.mobileBottomTab == i
-                        ? p.activeNavBg.withValues(alpha: 0.92)
-                        : Colors.transparent,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        items[i].icon,
-                        size: 20,
-                        color: ui.mobileBottomTab == i
-                            ? p.textPrimary
-                            : p.textSecondary,
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        items[i].label,
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: ui.mobileBottomTab == i
-                              ? FontWeight.w700
-                              : FontWeight.w500,
-                          color: ui.mobileBottomTab == i
-                              ? p.textPrimary
-                              : p.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+      isCapsule: true,
+      blurSigma: 22,
+      style: LiquidGlassStyle.regular,
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+      child: SizedBox(
+        height: 30,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          children: [
+            _FilterPill(
+              label: '全部',
+              compact: true,
+              glassChild: true,
+              selected: ui.selectedCategory == null,
+              onTap: () => notifier.setMobileTopTab(2),
             ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildMobileFloatingAddOrb(
-    BuildContext context,
-    MemeSyncPalette p,
-    LibraryUiState ui,
-  ) {
-    return Container(
-      width: 58,
-      height: 58,
-      decoration: BoxDecoration(
-        gradient: p.brandGradient,
-        shape: BoxShape.circle,
-        border: Border.all(
-          color: Colors.white.withValues(alpha: 0.25),
-          width: 1,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.24),
-            blurRadius: 18,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        shape: const CircleBorder(),
-        child: InkWell(
-          customBorder: const CircleBorder(),
-          onTap: () => _showMobileImportSheet(context, ui),
-          child: Icon(
-            Icons.add_rounded,
-            color: p.onAccent,
-            size: 28,
-          ),
+            const SizedBox(width: 4),
+            for (final cat in counts.allCategories) ...[
+              _FilterPill(
+                label: '$cat (${counts.categoryCounts[cat] ?? 0})',
+                compact: true,
+                glassChild: true,
+                selected: ui.selectedCategory == cat,
+                onTap: () => notifier.selectCategory(cat),
+              ),
+              const SizedBox(width: 4),
+            ],
+            _FilterPill(
+              label: '回收站 (${counts.trashCount})',
+              compact: true,
+              glassChild: true,
+              selected: ui.selectedCategory == '__TRASH__',
+              onTap: () => notifier.selectCategory('__TRASH__'),
+            ),
+          ],
         ),
       ),
     );
@@ -1287,71 +1226,109 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
     BuildContext context,
     LibraryUiState ui,
   ) async {
+    final p = MemeSyncPalette.of(context);
     final activeCat =
         (ui.selectedCategory != null && ui.selectedCategory != '__TRASH__')
             ? ui.selectedCategory!
             : '';
     await showModalBottomSheet<void>(
       context: context,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (Platform.isIOS)
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      barrierColor: Colors.black.withValues(alpha: 0.24),
+      builder: (ctx) {
+        final bottomInset = MediaQuery.paddingOf(ctx).bottom;
+        return Padding(
+          padding: EdgeInsets.fromLTRB(12, 0, 12, bottomInset + 10),
+          child: LiquidGlass(
+            blurSigma: 28,
+            style: LiquidGlassStyle.regular,
+            borderRadius: BorderRadius.circular(30),
+            padding: const EdgeInsets.fromLTRB(8, 10, 8, 10),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 38,
+                  height: 4.5,
+                  margin: const EdgeInsets.only(bottom: 8),
+                  decoration: BoxDecoration(
+                    color: p.textSecondary.withValues(alpha: 0.35),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+                if (Platform.isIOS)
+                  ListTile(
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    leading: const Icon(Icons.photo_library_outlined),
+                    title: const Text('从系统相册导入 GIF（无损原字节）'),
+                    subtitle: const Text('不重编码、不写回相册，支持多选与跨应用拖拽'),
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      LibraryActions.importGifFromIosPhotos(
+                        context,
+                        ref,
+                        category: activeCat,
+                      );
+                    },
+                  ),
                 ListTile(
-                  leading: const Icon(Icons.photo_library_outlined),
-                  title: const Text('从系统相册导入 GIF（无损原字节）'),
-                  subtitle: const Text('不重编码、不写回相册，支持多选与跨应用拖拽'),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  leading: const Icon(Icons.folder_open_rounded),
+                  title: const Text('从“文件”导入 GIF'),
+                  subtitle: const Text('选择本地或 iCloud Drive 中的 .gif 文件'),
                   onTap: () {
                     Navigator.of(ctx).pop();
-                    LibraryActions.importGifFromIosPhotos(
+                    LibraryActions.importGifFromFiles(
                       context,
                       ref,
                       category: activeCat,
                     );
                   },
                 ),
-              ListTile(
-                leading: const Icon(Icons.folder_open_rounded),
-                title: const Text('从“文件”导入 GIF'),
-                subtitle: const Text('选择本地或 iCloud Drive 中的 .gif 文件'),
-                onTap: () {
-                  Navigator.of(ctx).pop();
-                  LibraryActions.importGifFromFiles(
-                    context,
-                    ref,
-                    category: activeCat,
-                  );
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.emoji_emotions_outlined),
-                title: const Text('新建颜文字'),
-                subtitle: const Text('单击即复制纯文本，全平台聊天软件通用'),
-                onTap: () {
-                  Navigator.of(ctx).pop();
-                  LibraryActions.addKaomoji(
-                    context,
-                    ref,
-                    initialCategory: activeCat,
-                  );
-                },
-              ),
-              const Divider(height: 1),
-              ListTile(
-                leading: const Icon(Icons.auto_awesome_outlined),
-                title: const Text('载入内置测试样本'),
-                onTap: () {
-                  Navigator.of(ctx).pop();
-                  LibraryActions.importStarterSamples(context, ref);
-                },
-              ),
-            ],
+                ListTile(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  leading: const Icon(Icons.emoji_emotions_outlined),
+                  title: const Text('新建颜文字'),
+                  subtitle: const Text('单击即复制纯文本，全平台聊天软件通用'),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    LibraryActions.addKaomoji(
+                      context,
+                      ref,
+                      initialCategory: activeCat,
+                    );
+                  },
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: Divider(
+                    height: 1,
+                    color: p.border.withValues(alpha: 0.55),
+                  ),
+                ),
+                ListTile(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  leading: const Icon(Icons.auto_awesome_outlined),
+                  title: const Text('载入内置测试样本'),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    LibraryActions.importStarterSamples(context, ref);
+                  },
+                ),
+              ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
@@ -1432,6 +1409,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
           constraints: const BoxConstraints(maxWidth: 380),
           child: LiquidGlass(
             blurSigma: 22,
+            useNativeIosGlass: false,
             borderRadius: BorderRadius.circular(26),
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
             child: Column(
@@ -1583,32 +1561,44 @@ class _FilterPill extends StatelessWidget {
     required this.selected,
     required this.onTap,
     this.compact = false,
+    this.glassChild = false,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
   final bool compact;
+  final bool glassChild;
 
   @override
   Widget build(BuildContext context) {
     final p = MemeSyncPalette.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return GestureDetector(
       onTap: onTap,
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 140),
+          duration: const Duration(milliseconds: 160),
+          curve: Curves.easeOutCubic,
           padding: EdgeInsets.symmetric(
             horizontal: compact ? 13 : 16,
-            vertical: compact ? 5.5 : 7,
+            vertical: compact ? 5 : 7,
           ),
           decoration: BoxDecoration(
-            gradient: selected ? p.brandGradient : null,
-            color: selected ? null : p.pillInactiveBg.withValues(alpha: 0.72),
+            gradient: selected && !glassChild ? p.brandGradient : null,
+            color: selected
+                ? (glassChild
+                    ? (isDark
+                        ? Colors.white.withValues(alpha: 0.22)
+                        : Colors.black.withValues(alpha: 0.11))
+                    : null)
+                : (glassChild
+                    ? Colors.transparent
+                    : p.pillInactiveBg.withValues(alpha: 0.72)),
             borderRadius: BorderRadius.circular(999),
-            border: selected
+            border: (selected || glassChild)
                 ? null
                 : Border.all(color: p.border.withValues(alpha: 0.75)),
           ),
@@ -1616,8 +1606,10 @@ class _FilterPill extends StatelessWidget {
             label,
             style: TextStyle(
               fontSize: compact ? 12 : 13,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-              color: selected ? p.onAccent : p.pillInactiveFg,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              color: selected
+                  ? (glassChild ? p.textPrimary : p.onAccent)
+                  : p.pillInactiveFg,
             ),
           ),
         ),

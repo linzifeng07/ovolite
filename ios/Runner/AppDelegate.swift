@@ -21,5 +21,8 @@ import UIKit
     if let dropRegistrar = engineBridge.pluginRegistry.registrar(forPlugin: "DropImportPlugin") {
       DropImportPlugin.register(with: dropRegistrar)
     }
+    if let glassRegistrar = engineBridge.pluginRegistry.registrar(forPlugin: "LiquidGlassPlugin") {
+      LiquidGlassPlugin.register(with: glassRegistrar)
+    }
   }
 }

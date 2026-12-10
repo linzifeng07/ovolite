@@ -287,6 +287,7 @@ curl -X POST "$endpointUrl" \\
         // 1. Supabase project connection config
         LiquidGlass(
           blurSigma: 20,
+          useNativeIosGlass: false,
           borderRadius: BorderRadius.circular(20),
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -460,6 +461,7 @@ curl -X POST "$endpointUrl" \\
           const SizedBox(height: 14),
           LiquidGlass(
             blurSigma: 20,
+            useNativeIosGlass: false,
             borderRadius: BorderRadius.circular(20),
             padding: const EdgeInsets.all(16),
             child: Column(

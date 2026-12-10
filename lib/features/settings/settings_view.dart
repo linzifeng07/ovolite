@@ -272,6 +272,7 @@ class _SectionCard extends StatelessWidget {
     final p = MemeSyncPalette.of(context);
     return LiquidGlass(
       blurSigma: 20,
+      useNativeIosGlass: false,
       borderRadius: BorderRadius.circular(20),
       padding: const EdgeInsets.all(16),
       child: Column(
