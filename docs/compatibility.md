@@ -10,8 +10,8 @@
 | 平台 | 设备 / 架构 | 系统版本 | 构建与运行环境 | 当前验证状态 |
 |---|---|---|---|---|
 | **macOS** | 本机 Apple Silicon (`arm64`) | macOS 15.8.1 (Build 24H32) | Flutter 3.50.1 (stable) / Dart 3.14.0 / Xcode 26.3 (17C529) / CocoaPods 1.16.2 | Layer 1 自动测试通过；Layer 2 用户实测可正常复制粘贴 |
-| **iOS (Simulator)** | iPhone 16e (`A8696E0A-4977-4E9A-BD5B-D0904FCDA555`) | iOS 26.3.1 (23D8133) | Xcode 26.3 + Flutter 3.50.1 | Layer 1 集成测试通过；Release `--no-codesign` 构建通过 |
-| **iPhone (真机)** | 已配对设备 `me` (`iPhone17,1`, iOS 27.0 24A437) | iOS 27.0 (24A437) | 自签证书安装（`.ipa`） | Layer 2 用户真机反馈复制粘贴正常（具体软件版本号待补录） |
+| **iOS (Simulator)** | iPhone 16e / iPhone 17 Pro Simulator | iOS 26.3.1 (23D8133) | Xcode 26.3 + Flutter 3.50.1 | Layer 1 集成测试通过；Release `--no-codesign` 构建通过；iOS 26 原生 Liquid Glass 截图验收通过 |
+| **iPhone (真机)** | 个人 iPhone 真机 | iOS 26+ | 自签证书安装（`.ipa`） | Layer 2 实测 X App 识别 GIF 动图；微信粘贴表现待补充系统分享对照 |
 | **Windows** | 待用户在 Windows 电脑填写 | 待填写 | 需安装 Flutter 3.50.x + Git + Visual Studio（C++ 桌面开发 + Windows SDK） | 未执行（本机为 macOS，无法编译或运行 Win32 产物） |
 
 > 重要技术说明：经 Swift `UniformTypeIdentifiers` 本机实测，Apple 系统 GIF UTI `UTType.gif.identifier` 的实际标识符为 **`com.compuserve.gif`**（而非 `public.gif`）。iOS 与 macOS 原生代码均使用 `UTType.gif.identifier`。
@@ -38,7 +38,7 @@
 | 静态分析 | 2026-12-10 | `flutter analyze` | **通过** | 0 errors / 0 warnings |
 | Dart 单元 & 组件测试 | 2026-12-10 | `flutter test` | **通过 (16/16)** | 覆盖 4 样本校验、20MiB/2048px/500帧/100M像素限额、截断拒绝、剪贴板防篡改与 `clipboard_busy` 可见错误 |
 | macOS 原生剪贴板集成测试 | 2026-12-10 | `flutter test integration_test/clipboard_roundtrip_test.dart -d macos` | **通过 (3/3)** | 3 个有效 GIF 经 `ui.instantiateImageCodec` 解码核对帧数并写入 `NSPasteboard` (`com.compuserve.gif`)，读回 SHA-256 与逐字节完全一致；损坏文件拒绝；`copyGifFile` (`public.file-url`) 及实验组合模式正常 |
-| iOS 模拟器原生剪贴板集成测试 | 2026-12-10 | `flutter test integration_test/clipboard_roundtrip_test.dart -d A8696E0A-4977-4E9A-BD5B-D0904FCDA555` | **通过 (3/3)** | iPhone 16e (iOS 26.3.1) 上 3 个有效 GIF 写入 `UIPasteboard` (`com.compuserve.gif`) 读回 SHA-256 与逐字节完全一致；损坏文件拒绝 |
+| iOS 模拟器原生剪贴板集成测试 | 2026-12-10 | `flutter test integration_test/clipboard_roundtrip_test.dart -d <iOS Simulator>` | **通过 (3/3)** | iPhone Simulator (iOS 26.3.1) 上 3 个有效 GIF 写入 `UIPasteboard` (`com.compuserve.gif`) 读回 SHA-256 与逐字节完全一致；损坏文件拒绝 |
 | iOS 真机 Release 无签名构建 | 2026-12-10 | `flutter build ios --release --no-codesign` | **通过** | 生成 `build/ios/iphoneos/Runner.app` (22.4 MB)，可直接打包 `.ipa` 供自签证书安装 |
 | iPhone 真机实测 | — | 需自签安装 `.ipa` 后手工运行 | **未执行** | 需用户使用自签证书安装到个人 iPhone 后在目标 App 实测 |
 | Windows 原生构建与剪贴板实测 | — | 需在 Windows PC 运行 `flutter test integration_test/clipboard_roundtrip_test.dart -d windows` 及手工粘贴 | **未执行** | 当前开发机为 macOS，无法执行 MSVC / Win32 编译与测试 |
