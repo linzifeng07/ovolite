@@ -38,16 +38,24 @@ class AppEnvironment {
 }
 
 /// Initializes account-isolated local storage & Drift SQLite database.
-/// Automatically switches between `accounts/local_offline` and `accounts/<uid>`
-/// when signing in or out of Supabase.
+/// ONLY rebuilds when the signed-in `userId` changes — sync progress,
+/// `isSyncing`, `lastSyncedAt`, and `syncError` updates never reopen SQLite.
 final appEnvironmentProvider = FutureProvider<AppEnvironment>((ref) async {
-  final authState = ref.watch(cloudAuthProvider);
+  final activeUserId = ref.watch(
+    cloudAuthProvider.select((s) => s.userId),
+  );
+  final isSignedIn = activeUserId != null && activeUserId.isNotEmpty;
   final accountScope =
-      authState.isSignedIn ? authState.userId! : AccountStorage.defaultOfflineScope;
+      isSignedIn ? activeUserId : AccountStorage.defaultOfflineScope;
 
   final storage = await AccountStorage.openDefault(accountScope: accountScope);
   final db = AppDatabase.forFile(storage.databaseFile);
-  ref.onDispose(db.close);
+  final authController = ref.read(cloudAuthProvider.notifier);
+
+  ref.onDispose(() {
+    authController.detachAccountStorage(db);
+    db.close();
+  });
 
   const thumbnailer = FlutterGifThumbnailGenerator();
   final clipboard = GifClipboard();
@@ -57,8 +65,7 @@ final appEnvironmentProvider = FutureProvider<AppEnvironment>((ref) async {
     thumbnailer: thumbnailer,
   );
 
-  final authController = ref.read(cloudAuthProvider.notifier);
-  if (authState.isSignedIn) {
+  if (isSignedIn) {
     authController.attachAccountStorage(
       db: db,
       storage: storage,
@@ -73,7 +80,7 @@ final appEnvironmentProvider = FutureProvider<AppEnvironment>((ref) async {
     clipboard: clipboard,
     backupService: backupService,
     iosPhotosPicker: IosPhotosGifPicker(),
-    accountUserId: authState.userId,
+    accountUserId: isSignedIn ? activeUserId : null,
     syncEngineGetter: () => ref.read(cloudAuthProvider.notifier).activeEngine,
     onMutationQueued: () {
       Future.microtask(() => ref.read(cloudAuthProvider.notifier).triggerSync());
@@ -110,7 +117,8 @@ final libraryServiceProvider = Provider<LibraryService>((ref) {
 });
 
 final allMemesProvider = StreamProvider<List<MemeRecord>>((ref) {
-  final env = ref.watch(appEnvironmentProvider).requireValue;
+  final env = ref.watch(appEnvironmentProvider).asData?.value;
+  if (env == null) return const Stream.empty();
   return env.db.watchAllMemes();
 });
 

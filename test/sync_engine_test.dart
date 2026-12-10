@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart' hide isNotNull, isNull;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:memesync/core/clipboard/gif_clipboard.dart';
 import 'package:memesync/core/config/supabase_config.dart';
@@ -11,6 +12,7 @@ import 'package:memesync/core/models/meme_item.dart';
 import 'package:memesync/core/storage/account_storage.dart';
 import 'package:memesync/core/storage/backup_service.dart';
 import 'package:memesync/core/storage/ios_photos_picker.dart';
+import 'package:memesync/features/auth/cloud_auth_controller.dart';
 import 'package:memesync/features/library/library_service.dart';
 import 'package:memesync/features/sync/cloud_gateway.dart';
 import 'package:memesync/features/sync/sync_engine.dart';
@@ -567,4 +569,73 @@ void main() {
     expect(bAll.single.id, a.id);
     expect(bAll.single.downloadState, MemeDownloadState.cached);
   });
+
+  test('sync status mutations do NOT trigger DB environment re-initialization', () {
+    final fakeAuthProvider =
+        NotifierProvider<_FakeAuthNotifier, CloudAuthState>(
+      _FakeAuthNotifier.new,
+    );
+
+    var dbInitCount = 0;
+    final scopedDbProvider = Provider<String>((ref) {
+      final uid = ref.watch(fakeAuthProvider.select((s) => s.userId));
+      dbInitCount += 1;
+      return uid ?? AccountStorage.defaultOfflineScope;
+    });
+
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    // 1. Initial offline read -> 1 init
+    expect(container.read(scopedDbProvider), AccountStorage.defaultOfflineScope);
+    expect(dbInitCount, 1);
+
+    // 2. Sign in -> userId changes -> exactly 1 more init (total 2)
+    container.read(fakeAuthProvider.notifier).setState(
+          const CloudAuthState(initialized: true, userId: 'user-1'),
+        );
+    expect(container.read(scopedDbProvider), 'user-1');
+    expect(dbInitCount, 2);
+
+    // 3. Repeated sync state changes MUST NOT re-initialize DB!
+    container.read(fakeAuthProvider.notifier).setState(
+          const CloudAuthState(
+            initialized: true,
+            userId: 'user-1',
+            isSyncing: true,
+          ),
+        );
+    container.read(fakeAuthProvider.notifier).setState(
+          CloudAuthState(
+            initialized: true,
+            userId: 'user-1',
+            isSyncing: false,
+            lastSyncedAt: DateTime.now().toUtc(),
+          ),
+        );
+    container.read(fakeAuthProvider.notifier).setState(
+          const CloudAuthState(
+            initialized: true,
+            userId: 'user-1',
+            isBusy: true,
+            syncError: 'network glitch',
+          ),
+        );
+    expect(container.read(scopedDbProvider), 'user-1');
+    expect(dbInitCount, 2);
+
+    // 4. Sign out -> userId becomes null -> exactly 1 more init (total 3)
+    container.read(fakeAuthProvider.notifier).setState(
+          const CloudAuthState(initialized: true),
+        );
+    expect(container.read(scopedDbProvider), AccountStorage.defaultOfflineScope);
+    expect(dbInitCount, 3);
+  });
+}
+
+class _FakeAuthNotifier extends Notifier<CloudAuthState> {
+  @override
+  CloudAuthState build() => const CloudAuthState(initialized: true);
+
+  void setState(CloudAuthState next) => state = next;
 }

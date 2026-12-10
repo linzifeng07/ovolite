@@ -204,6 +204,12 @@ class CloudAuthController extends Notifier<CloudAuthState> {
       return;
     }
 
+    if (_activeEngine != null &&
+        identical(_activeEngine!.db, db) &&
+        _activeEngine!.accountId == uid) {
+      return;
+    }
+
     _detachSyncEngine();
     final gateway = SupabaseCloudGateway(client);
     final engine = SyncEngine(
@@ -264,7 +270,11 @@ class CloudAuthController extends Notifier<CloudAuthState> {
       );
       final session = response.session;
       if (session != null) {
-        await _sessionStorage?.persistSession(session.toJsonString());
+        try {
+          await _sessionStorage?.persistSession(session.toJsonString());
+        } catch (_) {
+          // Keep active in-memory session even if unsigned macOS Keychain rejects write.
+        }
       }
       state = state.copyWith(
         userId: response.user?.id,
@@ -347,6 +357,13 @@ class CloudAuthController extends Notifier<CloudAuthState> {
     final c = _client;
     if (c == null || !state.isSignedIn) return null;
     return SupabaseCloudGateway(c);
+  }
+
+  /// Detaches the active sync engine if it was bound to [db] (called before closing [db]).
+  void detachAccountStorage(AppDatabase db) {
+    if (_activeEngine != null && identical(_activeEngine!.db, db)) {
+      _detachSyncEngine();
+    }
   }
 
   void _detachSyncEngine() {
