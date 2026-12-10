@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:drift/drift.dart';
+import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:memesync/app/providers.dart';
 import 'package:memesync/core/clipboard/gif_clipboard.dart';
@@ -116,6 +116,18 @@ void main() {
     await service.restoreFromTrash(rec);
     final restored = await db.findById(rec.id);
     expect(restored!.isDeleted, isFalse);
+  });
+
+  test('imports GIF via real background Isolate without capturing LibraryService', () async {
+    final res = await service.importGifBytes(
+      bytes: sampleTransparent,
+      sourceName: 'isolate_ok.gif',
+      category: '动漫',
+      runInIsolate: true,
+    );
+    expect(res.status, ImportOutcomeStatus.imported);
+    expect(res.record, isNotNull);
+    expect(res.record!.hasTransparency, isTrue);
   });
 
   test('rejects corrupted GIF without leaving orphaned files or DB rows', () async {

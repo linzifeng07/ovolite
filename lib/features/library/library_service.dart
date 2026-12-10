@@ -17,6 +17,12 @@ import '../../core/storage/backup_service.dart';
 import '../../core/storage/ios_photos_picker.dart';
 import '../sync/sync_engine.dart';
 
+/// Top-level helper so `Isolate.run` captures ONLY `bytes` and NEVER captures
+/// `LibraryService` (`this` -> `AppDatabase` -> unsendable `DatabaseConnection`).
+Future<GifInspectionResult> _inspectGifInIsolate(Uint8List bytes) {
+  return Isolate.run(() => GifValidator.inspect(bytes));
+}
+
 enum ImportOutcomeStatus {
   imported,
   duplicateActive,
@@ -116,7 +122,7 @@ class LibraryService {
     bool runInIsolate = true,
   }) async {
     final inspection = runInIsolate
-        ? await Isolate.run(() => GifValidator.inspect(bytes))
+        ? await _inspectGifInIsolate(bytes)
         : GifValidator.inspect(bytes);
 
     if (!inspection.isValid) {
