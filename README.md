@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/linzifeng07/ovolite/releases/latest"><strong>下载最新 Release（macOS & iPhone）</strong></a>
+  <a href="https://github.com/linzifeng07/ovolite/releases/latest"><strong>下载最新 Release（macOS / iPhone / Windows）</strong></a>
   ·
   <a href="docs/supabase-setup.md">云同步部署指南</a>
   ·
@@ -41,7 +41,7 @@
 |---|---|---|
 | **macOS (Apple Silicon)** | `ovolite-macos-arm64.zip` | 解压得到 `ovolite.app`，拖入「应用程序」即可；若首次打开提示未签名，在「系统设置 → 隐私与安全性」中允许打开，或执行 `xattr -dr com.apple.quarantine /Applications/ovolite.app` |
 | **iPhone (自签证书)** | `ovolite-unsigned.ipa` | 未签名包，零 App Groups / 付费门户依赖，直接导入个人自签工具签名安装。**升级时直接覆盖安装即可保留全部本地 GIF 与云同步登录凭证** |
-| **Windows (x64)** | 源码自行编译 | 当前仓库已内置完整 Win32 剪贴板与拖拽原生实现，见下方 Windows 构建命令 |
+| **Windows (x64)** | `ovolite-windows-x64.zip` | 免安装便携包，解压后双击 `ovolite\ovolite.exe` 即可运行（已内置 VC++ 运行时 DLL，已通过 Windows 11 原生 Win32 剪贴板 SHA-256 集成测试；若 SmartScreen 首次提示未签名，点击「更多信息 → 仍要运行」即可） |
 
 ---
 
@@ -124,7 +124,7 @@ open build/macos/Build/Products/Release/ovolite.app
 
 ### 4. Windows 构建与验证（在 Windows 电脑执行）
 
-需先安装 Flutter `3.50.x` (`stable`)、Git 与 Visual Studio 2022（勾选“使用 C++ 的桌面开发” + Windows SDK）：
+需先开启 **Windows 开发人员模式**，并安装 Flutter `3.50.x` (`stable`)、Git 与 Visual Studio 2022 / 2026（勾选“使用 C++ 的桌面开发” + Windows SDK + **C++ ATL** 组件）：
 
 ```powershell
 flutter pub get
