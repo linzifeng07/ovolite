@@ -1,86 +1,89 @@
-# MemeSync（阶段 0：三端剪贴板技术验证 PoC）
+# MemeSync（阶段 1：离线完整 MVP）
 
-面向 **Windows、macOS、iPhone（自签证书）** 的私人 GIF 与颜文字表情包管理器；**明确不开发 Android**。
+面向 **Windows、macOS、iPhone（自签证书）** 的私人 **GIF + 颜文字** 表情包管理器；**明确不开发 Android**。
 
-当前仓库处于 **阶段 0（PoC）**：验证跨平台原始 GIF 字节剪贴板写入、读回 SHA-256 逐字节比对、平台备用复制/分享路径以及目标聊天软件（微信、QQ、iMessage、X）的兼容性。
-
----
-
-## 项目目录（阶段 0）
-
-- `lib/core/gif/gif_validator.dart`：无解压流式 GIF 二进制校验（魔数、20 MiB、2048px、500 帧、100M 总像素预算、透明通道检测、SHA-256）
-- `lib/core/clipboard/gif_clipboard.dart`：平台无关剪贴板桥接层（严格区分原始 GIF 字节、文件引用与系统分享）
-- `lib/features/clipboard_poc/clipboard_poc_page.dart`：阶段 0 交互式验证界面与日志台
-- `ios/Runner/ClipboardPlugin.swift`：iOS `UIPasteboard` (`UTType.gif.identifier` = `com.compuserve.gif`) + `UIActivityViewController` 系统分享
-- `macos/Runner/ClipboardPlugin.swift`：macOS `NSPasteboard` (`com.compuserve.gif` / `public.file-url` / 实验组合模式)
-- `windows/runner/clipboard_plugin.{h,cpp}`：Win32 实验性注册格式 `"GIF"` + `CF_HDROP` 文件引用 + 剪贴板占用重试
-- `assets/test_fixtures/` & `tool/generate_test_fixtures.py`：确定性测试样本（多帧、透明、~5.92 MiB 大图、伪造损坏样本）
-- `docs/compatibility.md`：Layer 1 自动化日志与 Layer 2 聊天软件人工验收矩阵
+当前已完成 **阶段 0（三端剪贴板 PoC）** 与 **阶段 1（离线完整 MVP）**，支持深色/浅色双主题自适应桌面与移动端界面，断网完全可用；阶段 2 将接入 Supabase 云同步与 Muse 后端命令行 HTTPS 导入接口。
 
 ---
 
-## 环境与锁定的参考版本
+## 核心特性（阶段 1 已落地）
 
-- **Flutter**：`3.50.1` (`stable`)｜**Dart**：`3.14.0`
-- **Mac 实测环境**：macOS 15.8.1 (`arm64`)、Xcode 26.3 (`17C529`)、CocoaPods 1.16.2
-  - 建议在 Mac 终端配置 UTF-8 以避免 CocoaPods 警告：
-    ```bash
-    export LANG=en_US.UTF-8
-    export LC_ALL=en_US.UTF-8
-    ```
-- **Windows 环境要求**（需在 Windows 电脑独立安装，不与 Mac 共享构建产物与本地缓存）：
-  1. 安装 Flutter SDK `3.50.x` (`stable`) 与 Git
-  2. 安装 Visual Studio（勾选 **“使用 C++ 的桌面开发”** 工作负载及 Windows 10/11 SDK）
-  3. 运行 `flutter doctor -v` 确认 Windows toolchain 通过（忽略 Android）
+- **GIF 原始字节无损管理**：导入时后台流式校验 `GIF87a`/`GIF89a`、20 MiB / 2048px / 500 帧 / 100M 总像素预算，按 SHA-256 同账户去重，原子写入应用私有目录，**绝不重编码原图**。
+- **iPhone 相册无损导入**：原生封装 `PHPickerViewController`（`preferredAssetRepresentationMode = .current` + `UTType.gif.identifier`），无需完整相册权限、支持多选、跳过非 GIF 项、**不写回相册**。
+- **颜文字（Kaomoji）原生支持**：独立纯文本通道，统一去重、分类、标签、收藏、搜索与备份，全平台聊天软件 100% 兼容。
+- **高性能网格与深浅双主题**：
+  - 桌面端（macOS / Windows）：左侧导航栏（表情库 / 收藏 / 最近使用 / 可折叠自定义分类 / 标签 / 回收站 / 设置）+ 顶部搜索、`+ 导入` 下拉与网格密度切换 + 4/6 列方卡（静态 PNG 首帧缩略图保证 100+ GIF 流畅滚动，鼠标悬停播放原动图）。
+  - iPhone 端：顶部 Logo + 搜索 + `全部 / 收藏 / 分类` 标签栏 + 3 列方卡 + 紫色 `+` 悬浮导入按钮 + `表情库 / 最近 / 设置` 底部三栏。
+- **单击即复制 & 显式语义**：每次复制前校验本地文件存在与 SHA-256，清晰区分“原始 GIF 字节”、“文件引用（`CF_HDROP` / `fileURL`）”、“iOS 系统分享”与“颜文字纯文本”。
+- **撤销删除与备份恢复**：软删除进入回收站（保留 30 天，支持撤销与恢复）；支持单图导出与全量备份导出（原图 + 带 SHA-256 清单的 `manifest.json`）及干净环境校验恢复。
+- **内置阶段 0 剪贴板自检入口**：设置页可随时打开剪贴板读写 SHA-256 诊断工具。
 
 ---
 
-## 运行与验证命令
+## 目录结构
 
-### 1. 静态分析与单元测试（全平台通用）
+```text
+lib/
+  app/                 # 主题（深/浅）、Riverpod 状态与入口
+  core/
+    clipboard/         # 跨平台剪贴板抽象层
+    database/          # Drift + SQLite 本地模型（memes_cache / outbox / sync_state / app_preferences）
+    gif/               # 无解压流式 GIF 校验器、静态首帧缩略图生成器
+    models/            # MemeRecord 领域模型与标题/分类/标签/颜文字规范化
+    storage/           # 账户隔离私有目录、原子写盘、全量备份恢复、iOS 相册选图桥接
+  features/
+    library/           # 桌面+移动端自适应主界面、网格卡片、详情与导入弹窗
+    settings/          # 外观主题、默认复制方式、存储统计、备份恢复、诊断入口
+    clipboard_poc/     # 阶段 0 剪贴板 SHA-256 自检台
+ios/ macos/ windows/   # 原生剪贴板与 iOS 相册桥接（无 android/）
+test/ integration_test/
+docs/compatibility.md  # 平台实测记录矩阵
+tool/                  # 样本生成脚本与 iOS 无签名 .ipa 打包脚本
+```
+
+---
+
+## 运行、测试与打包命令
+
+### 1. 静态分析与单元测试
 
 ```bash
 flutter analyze
 flutter test
 ```
 
-### 2. macOS 运行与 Layer 1 集成测试
+### 2. macOS 构建与运行
 
 ```bash
-# 运行原生剪贴板环回自动测试
+export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
+
+# 回归 macOS 原生剪贴板环回测试
 flutter test integration_test/clipboard_roundtrip_test.dart -d macos
 
-# 启动交互式 PoC 窗口（用于向微信/QQ/iMessage/X 人工粘贴实测）
-flutter run -d macos
+# 构建并启动独立 Release 版 macOS 应用
+flutter build macos --release
+open build/macos/Build/Products/Release/memesync.app
 ```
 
-### 3. iPhone（自签证书）打包未签名 `.ipa` 与模拟器测试
+### 3. iPhone（自签证书）打包未签名 `.ipa`
 
 ```bash
-# 打包未签名 Release .ipa（输出至 build/ios/MemeSync-stage0-unsigned.ipa）
 ./tool/build_ios_unsigned_ipa.sh
 ```
 
-随后将生成的 `build/ios/MemeSync-stage0-unsigned.ipa` 导入你的 iPhone 自签工具签名安装即可真机实测（本工程不包含 App Groups 等苹果付费门户权限，兼容自签证书）。
+输出产物：`build/ios/MemeSync-unsigned.ipa`（零 App Groups / 付费门户权限依赖，直接导入个人自签工具安装即可）。
 
-### 4. Windows 运行与 Layer 1 集成测试（在 Windows 电脑执行）
+### 4. Windows 构建与验证（在 Windows 电脑执行）
+
+需先安装 Flutter `3.50.x` (`stable`)、Git 与 Visual Studio（勾选“使用 C++ 的桌面开发” + Windows SDK）：
 
 ```powershell
-git clone <你的私有仓库地址> memesync
-cd memesync
+git pull
 flutter pub get
 flutter analyze
 flutter test
-
-# Layer 1 自动验证（验证 Win32 注册格式 "GIF" 写读 SHA-256 一致）
 flutter test integration_test/clipboard_roundtrip_test.dart -d windows
-
-# 启动交互式 PoC 窗口（分别测试注册格式 "GIF" 与 CF_HDROP 粘贴到微信/QQ/X）
 flutter run -d windows
+# 发布本地可执行包
+flutter build windows --release
 ```
-
----
-
-## 验收与下一步
-
-请在 macOS、iPhone（自签真机）和 Windows 上分别用同一套样本测试微信、QQ、iMessage 和 X，并将实际结果填写到 `docs/compatibility.md` 第 4 节。确认各主力软件可接受的复制/分享路径后，再进入阶段 1（离线完整 MVP，含相册无损导入、颜文字与本地 Drift 存储）。

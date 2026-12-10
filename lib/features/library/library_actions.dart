@@ -1,0 +1,600 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:file_selector/file_selector.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
+
+import '../../app/providers.dart';
+import '../../core/models/meme_item.dart';
+import 'library_service.dart';
+import 'widgets/dialogs.dart';
+
+/// Shared UI action handlers used across both desktop and mobile layouts.
+class LibraryActions {
+  const LibraryActions._();
+
+  static void showSnack(
+    BuildContext context,
+    String message, {
+    bool isError = false,
+    SnackBarAction? action,
+  }) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: isError ? Colors.red.shade700 : null,
+        action: action,
+      ),
+    );
+  }
+
+  static Future<void> importGifFromFiles(
+    BuildContext context,
+    WidgetRef ref, {
+    String category = '',
+  }) async {
+    const gifGroup = XTypeGroup(
+      label: 'GIF Images',
+      extensions: ['gif'],
+      uniformTypeIdentifiers: ['com.compuserve.gif'],
+    );
+    final files = await openFiles(acceptedTypeGroups: const [gifGroup]);
+    if (files.isEmpty || !context.mounted) return;
+
+    final batch = <({String name, Uint8List bytes})>[];
+    for (final f in files) {
+      batch.add((name: f.name, bytes: await f.readAsBytes()));
+    }
+
+    final service = ref.read(libraryServiceProvider);
+    final report = await service.importGifByteBatch(batch, category: category);
+    if (!context.mounted) return;
+
+    if (report.hasAnyWarningOrFailure) {
+      await showBatchImportReportDialog(
+        context: context,
+        report: report,
+        onRestoreTrashed: (trashed) async {
+          for (final m in trashed) {
+            await service.restoreFromTrash(m);
+          }
+          if (context.mounted) {
+            showSnack(context, '已从回收站恢复 ${trashed.length} 个条目。');
+          }
+        },
+      );
+    } else {
+      showSnack(context, report.toSummaryString());
+    }
+  }
+
+  static Future<void> importGifFromIosPhotos(
+    BuildContext context,
+    WidgetRef ref, {
+    String category = '',
+  }) async {
+    final service = ref.read(libraryServiceProvider);
+    final report = await service.importFromIosPhotos(category: category);
+    if (report == null || !context.mounted) return;
+
+    if (report.hasAnyWarningOrFailure) {
+      await showBatchImportReportDialog(
+        context: context,
+        report: report,
+        onRestoreTrashed: (trashed) async {
+          for (final m in trashed) {
+            await service.restoreFromTrash(m);
+          }
+          if (context.mounted) {
+            showSnack(context, '已从回收站恢复 ${trashed.length} 个条目。');
+          }
+        },
+      );
+    } else {
+      showSnack(context, report.toSummaryString());
+    }
+  }
+
+  static Future<void> addKaomoji(
+    BuildContext context,
+    WidgetRef ref, {
+    String initialCategory = '',
+  }) async {
+    final counts = ref.read(libraryCountsProvider);
+    final input = await showAddKaomojiDialog(
+      context: context,
+      availableCategories: counts.allCategories,
+      initialCategory: initialCategory,
+    );
+    if (input == null || !context.mounted) return;
+
+    final service = ref.read(libraryServiceProvider);
+    final res = await service.importKaomoji(
+      rawText: input.text,
+      title: input.title,
+      category: input.category,
+      tags: input.tags,
+    );
+    if (!context.mounted) return;
+
+    if (res.status == ImportOutcomeStatus.imported) {
+      showSnack(context, '已添加颜文字：${input.text}');
+    } else if (res.status == ImportOutcomeStatus.duplicateInTrash &&
+        res.record != null) {
+      showSnack(
+        context,
+        res.errorMessage ?? '回收站中已有相同颜文字。',
+        action: SnackBarAction(
+          label: '恢复',
+          onPressed: () => service.restoreFromTrash(res.record!),
+        ),
+      );
+    } else {
+      showSnack(
+        context,
+        res.errorMessage ?? '添加颜文字失败。',
+        isError: res.status == ImportOutcomeStatus.failed,
+      );
+    }
+  }
+
+  static Future<void> importStarterSamples(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    final service = ref.read(libraryServiceProvider);
+    final report = await service.importStarterSamples();
+    if (!context.mounted) return;
+    showSnack(context, report.toSummaryString());
+  }
+
+  static Future<void> copyPrimary(
+    BuildContext context,
+    WidgetRef ref,
+    MemeRecord meme,
+  ) async {
+    final service = ref.read(libraryServiceProvider);
+    final mode = ref.read(desktopCopyModeProvider);
+    final res = await service.copyMemePrimary(meme, desktopMode: mode);
+    if (!context.mounted) return;
+    if (res.ok) {
+      showSnack(context, res.notice ?? '已复制到剪贴板。');
+    } else {
+      showSnack(context, '复制失败：${res.errorMessage}', isError: true);
+    }
+  }
+
+  static Future<void> copyRawBytes(
+    BuildContext context,
+    WidgetRef ref,
+    MemeRecord meme,
+  ) async {
+    final service = ref.read(libraryServiceProvider);
+    final res = await service.copyGifRawBytes(meme);
+    if (!context.mounted) return;
+    showSnack(
+      context,
+      res.ok ? (res.notice ?? '已复制 GIF 原始字节。') : '复制失败：${res.errorMessage}',
+      isError: !res.ok,
+    );
+  }
+
+  static Future<void> copyFileReference(
+    BuildContext context,
+    WidgetRef ref,
+    MemeRecord meme,
+  ) async {
+    final service = ref.read(libraryServiceProvider);
+    final res = await service.copyGifFileReference(meme);
+    if (!context.mounted) return;
+    showSnack(
+      context,
+      res.ok ? (res.notice ?? '已复制 GIF 文件引用。') : '复制文件失败：${res.errorMessage}',
+      isError: !res.ok,
+    );
+  }
+
+  static Future<void> shareIos(
+    BuildContext context,
+    WidgetRef ref,
+    MemeRecord meme,
+  ) async {
+    final service = ref.read(libraryServiceProvider);
+    final res = await service.shareGifIos(meme);
+    if (!context.mounted) return;
+    showSnack(
+      context,
+      res.ok ? (res.notice ?? '已调用系统分享。') : '系统分享失败：${res.errorMessage}',
+      isError: !res.ok,
+    );
+  }
+
+  static Future<void> exportSingleOriginal(
+    BuildContext context,
+    WidgetRef ref,
+    MemeRecord meme,
+  ) async {
+    final safeName =
+        meme.title.replaceAll(RegExp(r'[^a-zA-Z0-9\u4e00-\u9fa5._-]'), '_');
+    final suggested = '${safeName.isEmpty ? meme.id : safeName}.gif';
+
+    final location = await getSaveLocation(
+      suggestedName: suggested,
+      acceptedTypeGroups: const [
+        XTypeGroup(
+          label: 'GIF Image',
+          extensions: ['gif'],
+          uniformTypeIdentifiers: ['com.compuserve.gif'],
+        ),
+      ],
+    );
+    if (location == null || !context.mounted) return;
+
+    final service = ref.read(libraryServiceProvider);
+    try {
+      await service.backupService.exportSingleOriginal(
+        meme: meme,
+        destinationPath: location.path,
+      );
+      if (context.mounted) {
+        showSnack(context, '原图已导出并校验 SHA-256 一致：${p.basename(location.path)}');
+      }
+    } catch (e) {
+      if (context.mounted) {
+        showSnack(context, '导出原图失败：$e', isError: true);
+      }
+    }
+  }
+
+  static Future<void> softDeleteWithUndo(
+    BuildContext context,
+    WidgetRef ref,
+    MemeRecord meme,
+  ) async {
+    final service = ref.read(libraryServiceProvider);
+    await service.softDelete(meme);
+    if (!context.mounted) return;
+    showSnack(
+      context,
+      '已移入回收站（保留 30 天）：${meme.title}',
+      action: SnackBarAction(
+        label: '撤销',
+        onPressed: () => service.restoreFromTrash(meme),
+      ),
+    );
+  }
+
+  static Future<void> restoreFromTrash(
+    BuildContext context,
+    WidgetRef ref,
+    MemeRecord meme,
+  ) async {
+    final service = ref.read(libraryServiceProvider);
+    await service.restoreFromTrash(meme);
+    if (!context.mounted) return;
+    showSnack(context, '已恢复：${meme.title}');
+  }
+
+  static Future<void> openDetail(
+    BuildContext context,
+    WidgetRef ref,
+    MemeRecord meme,
+  ) async {
+    final service = ref.read(libraryServiceProvider);
+    final counts = ref.read(libraryCountsProvider);
+    final orig = service.resolveOriginalFile(meme);
+
+    await showMemeDetailModal(
+      context: context,
+      meme: meme,
+      originalFile: orig,
+      availableCategories: counts.allCategories,
+      onSaveMetadata: ({
+        required title,
+        required category,
+        required tags,
+        required isFavorite,
+      }) async {
+        await service.updateMetadata(
+          id: meme.id,
+          title: title,
+          category: category,
+          tags: tags,
+          isFavorite: isFavorite,
+        );
+        if (category.trim().isNotEmpty) {
+          await ref
+              .read(libraryUiProvider.notifier)
+              .addCustomCategory(category);
+        }
+      },
+      onCopyRaw: () => meme.isGif
+          ? copyRawBytes(context, ref, meme)
+          : copyPrimary(context, ref, meme),
+      onCopyFile: meme.isGif && (Platform.isMacOS || Platform.isWindows)
+          ? () => copyFileReference(context, ref, meme)
+          : null,
+      onIosShare: meme.isGif && Platform.isIOS
+          ? () => shareIos(context, ref, meme)
+          : null,
+      onExportOriginal: meme.isGif
+          ? () => exportSingleOriginal(context, ref, meme)
+          : null,
+      onDeleteOrRestore: () => meme.isDeleted
+          ? restoreFromTrash(context, ref, meme)
+          : softDeleteWithUndo(context, ref, meme),
+    );
+  }
+
+  static Future<void> showItemContextMenu(
+    BuildContext context,
+    WidgetRef ref,
+    MemeRecord meme,
+    Offset? globalPosition,
+  ) async {
+    final service = ref.read(libraryServiceProvider);
+
+    if (globalPosition != null && (Platform.isMacOS || Platform.isWindows)) {
+      final selected = await showMenu<String>(
+        context: context,
+        position: RelativeRect.fromLTRB(
+          globalPosition.dx,
+          globalPosition.dy,
+          globalPosition.dx + 1,
+          globalPosition.dy + 1,
+        ),
+        items: [
+          if (!meme.isDeleted) ...[
+            PopupMenuItem(
+              value: 'copy_raw',
+              child: Text(meme.isGif ? '复制 GIF 原始字节' : '复制颜文字'),
+            ),
+            if (meme.isGif)
+              const PopupMenuItem(
+                value: 'copy_file',
+                child: Text('复制文件引用（非原始字节）'),
+              ),
+            PopupMenuItem(
+              value: 'fav',
+              child: Text(meme.isFavorite ? '取消收藏' : '加入收藏'),
+            ),
+            const PopupMenuItem(value: 'detail', child: Text('查看详情 / 编辑标签')),
+            if (meme.isGif)
+              const PopupMenuItem(value: 'export', child: Text('导出原始 GIF')),
+            const PopupMenuDivider(),
+            PopupMenuItem(
+              value: 'delete',
+              child: Text(
+                '移入回收站',
+                style: TextStyle(color: Colors.red.shade400),
+              ),
+            ),
+          ] else ...[
+            const PopupMenuItem(value: 'restore', child: Text('恢复到表情库')),
+            const PopupMenuItem(value: 'detail', child: Text('查看详情')),
+          ],
+        ],
+      );
+      if (selected == null || !context.mounted) return;
+      await _dispatchMenuAction(context, ref, meme, selected, service);
+      return;
+    }
+
+    // Mobile / long-press bottom sheet
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: Text(
+                meme.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              subtitle: Text(
+                meme.isGif
+                    ? 'GIF · ${meme.width ?? "?"}×${meme.height ?? "?"} · ${meme.frameCount ?? "?"} 帧'
+                    : '颜文字 · ${meme.textContent ?? ""}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const Divider(height: 1),
+            if (!meme.isDeleted) ...[
+              ListTile(
+                leading: Icon(
+                  meme.isGif ? Icons.gif_box_outlined : Icons.copy_rounded,
+                ),
+                title: Text(meme.isGif ? '复制 GIF 原始字节' : '复制颜文字'),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _dispatchMenuAction(context, ref, meme, 'copy_raw', service);
+                },
+              ),
+              if (meme.isGif && Platform.isIOS)
+                ListTile(
+                  leading: const Icon(Icons.ios_share_rounded),
+                  title: const Text('系统分享原始 GIF'),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    _dispatchMenuAction(context, ref, meme, 'share', service);
+                  },
+                ),
+              if (meme.isGif && (Platform.isMacOS || Platform.isWindows))
+                ListTile(
+                  leading: const Icon(Icons.insert_drive_file_outlined),
+                  title: const Text('复制文件引用'),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    _dispatchMenuAction(
+                      context,
+                      ref,
+                      meme,
+                      'copy_file',
+                      service,
+                    );
+                  },
+                ),
+              ListTile(
+                leading: Icon(
+                  meme.isFavorite
+                      ? Icons.favorite_rounded
+                      : Icons.favorite_border_rounded,
+                ),
+                title: Text(meme.isFavorite ? '取消收藏' : '加入收藏'),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _dispatchMenuAction(context, ref, meme, 'fav', service);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.edit_outlined),
+                title: const Text('编辑名称、分类与标签'),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _dispatchMenuAction(context, ref, meme, 'detail', service);
+                },
+              ),
+              if (meme.isGif)
+                ListTile(
+                  leading: const Icon(Icons.download_rounded),
+                  title: const Text('导出原始 GIF'),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    _dispatchMenuAction(context, ref, meme, 'export', service);
+                  },
+                ),
+              ListTile(
+                leading: Icon(
+                  Icons.delete_outline_rounded,
+                  color: Colors.red.shade400,
+                ),
+                title: Text(
+                  '移入回收站',
+                  style: TextStyle(color: Colors.red.shade400),
+                ),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _dispatchMenuAction(context, ref, meme, 'delete', service);
+                },
+              ),
+            ] else ...[
+              ListTile(
+                leading: const Icon(Icons.restore_from_trash_rounded),
+                title: const Text('恢复到表情库'),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _dispatchMenuAction(context, ref, meme, 'restore', service);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.info_outline_rounded),
+                title: const Text('查看详情'),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _dispatchMenuAction(context, ref, meme, 'detail', service);
+                },
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  static Future<void> _dispatchMenuAction(
+    BuildContext context,
+    WidgetRef ref,
+    MemeRecord meme,
+    String action,
+    dynamic service,
+  ) async {
+    switch (action) {
+      case 'copy_raw':
+        if (meme.isGif) {
+          await copyRawBytes(context, ref, meme);
+        } else {
+          await copyPrimary(context, ref, meme);
+        }
+      case 'copy_file':
+        await copyFileReference(context, ref, meme);
+      case 'share':
+        await shareIos(context, ref, meme);
+      case 'fav':
+        await service.toggleFavorite(meme);
+      case 'detail':
+        await openDetail(context, ref, meme);
+      case 'export':
+        await exportSingleOriginal(context, ref, meme);
+      case 'delete':
+        await softDeleteWithUndo(context, ref, meme);
+      case 'restore':
+        await restoreFromTrash(context, ref, meme);
+    }
+  }
+
+  static Future<void> exportFullBackup(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    final dirPath = await getDirectoryPath(confirmButtonText: '导出到此目录');
+    if (dirPath == null || !context.mounted) return;
+
+    final stamp = DateTime.now()
+        .toIso8601String()
+        .replaceAll(':', '-')
+        .split('.')
+        .first;
+    final targetDir = Directory(p.join(dirPath, 'MemeSync_Backup_$stamp'));
+
+    final service = ref.read(libraryServiceProvider);
+    try {
+      final report = await service.backupService.exportFullBackup(
+        backupDir: targetDir,
+      );
+      if (!context.mounted) return;
+      showSnack(
+        context,
+        '全量备份完成：GIF ${report.exportedGifs} 个、颜文字 ${report.exportedKaomoji} 个'
+        ' → ${p.basename(report.backupDirPath)}',
+      );
+    } catch (e) {
+      if (context.mounted) {
+        showSnack(context, '导出备份失败：$e', isError: true);
+      }
+    }
+  }
+
+  static Future<void> restoreFullBackup(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    final dirPath = await getDirectoryPath(confirmButtonText: '选择含 manifest.json 的备份目录');
+    if (dirPath == null || !context.mounted) return;
+
+    final service = ref.read(libraryServiceProvider);
+    try {
+      final report = await service.backupService.restoreFromBackup(
+        backupDir: Directory(dirPath),
+      );
+      if (!context.mounted) return;
+      showSnack(
+        context,
+        '备份恢复完成：恢复 GIF ${report.restoredGifs}、颜文字 ${report.restoredKaomoji}、'
+        '跳过重复 ${report.skippedDuplicates}、失败 ${report.failures.length}',
+        isError: report.failures.isNotEmpty,
+      );
+    } catch (e) {
+      if (context.mounted) {
+        showSnack(context, '恢复备份失败：$e', isError: true);
+      }
+    }
+  }
+}

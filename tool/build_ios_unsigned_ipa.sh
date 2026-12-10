@@ -11,7 +11,7 @@ echo "==> Building unsigned iOS Release Runner.app..."
 flutter build ios --release --no-codesign
 
 PAYLOAD_DIR="$ROOT_DIR/build/ios/ipa_stage/Payload"
-OUT_IPA="$ROOT_DIR/build/ios/MemeSync-stage0-unsigned.ipa"
+OUT_IPA="$ROOT_DIR/build/ios/MemeSync-unsigned.ipa"
 
 rm -rf "$ROOT_DIR/build/ios/ipa_stage" "$OUT_IPA"
 mkdir -p "$PAYLOAD_DIR"

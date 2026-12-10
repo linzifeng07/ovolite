@@ -15,5 +15,8 @@ import UIKit
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "ClipboardPlugin") {
       ClipboardPlugin.register(with: registrar)
     }
+    if let mediaRegistrar = engineBridge.pluginRegistry.registrar(forPlugin: "MediaImportPlugin") {
+      MediaImportPlugin.register(with: mediaRegistrar)
+    }
   }
 }
