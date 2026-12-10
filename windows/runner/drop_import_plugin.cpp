@@ -66,9 +66,10 @@ void DropImportPlugin::HandleDropFiles(HDROP h_drop) {
     const UINT chars = DragQueryFileW(h_drop, i, nullptr, 0);
     if (chars == 0) continue;
 
-    std::wstring wide_path(static_cast<size_t>(chars), L'\0');
+    std::wstring wide_path(static_cast<size_t>(chars) + 1, L'\0');
     const UINT copied = DragQueryFileW(h_drop, i, wide_path.data(), chars + 1);
     if (copied == 0) continue;
+    wide_path.resize(static_cast<size_t>(copied));
 
     const DWORD attrs = GetFileAttributesW(wide_path.c_str());
     if (attrs == INVALID_FILE_ATTRIBUTES ||

@@ -2,6 +2,7 @@
 #define RUNNER_DROP_IMPORT_PLUGIN_H_
 
 #include <windows.h>
+#include <shellapi.h>
 
 #include <flutter/binary_messenger.h>
 #include <flutter/encodable_value.h>

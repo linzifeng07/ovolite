@@ -94,7 +94,7 @@ BEGIN
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "ovolite" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 ovolite. All rights reserved." "\0"
-            VALUE "OriginalFilename", "memesync.exe" "\0"
+            VALUE "OriginalFilename", "ovolite.exe" "\0"
             VALUE "ProductName", "ovolite" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
