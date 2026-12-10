@@ -136,16 +136,42 @@ class CloudAuthController extends Notifier<CloudAuthState> {
     );
     _client = client;
 
-    // Attempt to restore persisted session from OS Keychain.
+    // Attempt to restore persisted session from OS Keychain / sandbox vault.
+    // IMPORTANT: Never delete credentials on transient network/offline errors!
+    ({String id, String? email})? offlineFallbackUser;
     final persisted = await storage.accessToken();
     if (persisted != null && persisted.isNotEmpty) {
       try {
-        await client.auth.recoverSession(persisted);
+        final recovered = await client.auth.recoverSession(persisted);
+        if (recovered.session != null) {
+          await storage.persistSession(recovered.session!.toJsonString());
+        }
+      } on AuthException catch (e) {
+        final msg = e.message.toLowerCase();
+        final isDefinitelyRevoked = msg.contains('invalid_grant') ||
+            msg.contains('refresh_token_not_found') ||
+            msg.contains('session_missing') ||
+            msg.contains('invalid refresh token');
+        if (isDefinitelyRevoked) {
+          await storage.removePersistedSession();
+          state = state.copyWith(
+            authNotice: '登录凭证已失效，请重新登录（本地文件不受影响）。',
+          );
+        } else {
+          offlineFallbackUser = _extractCachedUser(persisted);
+          if (offlineFallbackUser != null) {
+            state = state.copyWith(
+              authNotice: '当前离线，已使用本机缓存登录状态，联网后自动刷新令牌。',
+            );
+          }
+        }
       } catch (_) {
-        await storage.removePersistedSession();
-        state = state.copyWith(
-          authNotice: '登录凭证已过期或证书变更，请重新登录（本地文件不受影响）。',
-        );
+        offlineFallbackUser = _extractCachedUser(persisted);
+        if (offlineFallbackUser != null) {
+          state = state.copyWith(
+            authNotice: '当前离线，已保留本机登录状态，联网后自动同步。',
+          );
+        }
       }
     } else if (storage.hadReadRecovery) {
       state = state.copyWith(
@@ -182,12 +208,14 @@ class CloudAuthController extends Notifier<CloudAuthState> {
     });
 
     final currentUser = client.auth.currentUser;
+    final effectiveUid = currentUser?.id ?? offlineFallbackUser?.id;
+    final effectiveEmail = currentUser?.email ?? offlineFallbackUser?.email;
     state = state.copyWith(
       initialized: true,
       config: config,
-      userId: currentUser?.id,
-      userEmail: currentUser?.email,
-      clearUser: currentUser == null,
+      userId: effectiveUid,
+      userEmail: effectiveEmail,
+      clearUser: effectiveUid == null,
     );
   }
 
@@ -366,6 +394,22 @@ class CloudAuthController extends Notifier<CloudAuthState> {
     }
   }
 
+  static ({String id, String? email})? _extractCachedUser(String sessionJson) {
+    try {
+      final map = jsonDecode(sessionJson);
+      if (map is Map<String, dynamic>) {
+        final user = map['user'];
+        if (user is Map<String, dynamic>) {
+          final id = user['id']?.toString();
+          if (id != null && id.isNotEmpty) {
+            return (id: id, email: user['email']?.toString());
+          }
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
   void _detachSyncEngine() {
     _periodicSyncTimer?.cancel();
     _periodicSyncTimer = null;
@@ -398,7 +442,9 @@ final cloudAuthProvider =
 );
 
 extension _SessionSerialize on Session {
+  /// Serializes directly to `Session.toJson()` (the exact flat JSON format
+  /// expected by `gotrue`'s `recoverSession`).
   String toJsonString() {
-    return jsonEncode({'currentSession': this.toJson()});
+    return jsonEncode(this.toJson());
   }
 }

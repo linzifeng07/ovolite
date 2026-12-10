@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 
 import '../../app/providers.dart';
 import '../../core/models/meme_item.dart';
+import '../../core/storage/drag_drop_importer.dart';
 import '../auth/cloud_auth_controller.dart';
 import '../sync/conflict_dialog.dart';
 import '../sync/sync_engine.dart';
@@ -72,6 +73,81 @@ class LibraryActions {
       );
     } else {
       showSnack(context, report.toSummaryString());
+    }
+  }
+
+  /// Imports GIFs received via native drag-and-drop (macOS, iOS, Windows).
+  static Future<void> importDroppedPayload(
+    BuildContext context,
+    WidgetRef ref,
+    DragDropPayload payload, {
+    String category = '',
+  }) async {
+    final service = ref.read(libraryServiceProvider);
+    final imported = <MemeRecord>[];
+    final dupActive = <MemeRecord>[];
+    final dupTrash = <MemeRecord>[];
+    final failures = <({String name, String reason})>[
+      for (final msg in payload.failedMessages) (name: '拖拽项', reason: msg),
+    ];
+
+    for (final dropped in payload.files) {
+      final file = File(dropped.path);
+      try {
+        final bytes = await file.readAsBytes();
+        final res = await service.importGifBytes(
+          bytes: bytes,
+          sourceName: dropped.name,
+          category: category,
+        );
+        switch (res.status) {
+          case ImportOutcomeStatus.imported:
+            if (res.record != null) imported.add(res.record!);
+          case ImportOutcomeStatus.duplicateActive:
+            if (res.record != null) dupActive.add(res.record!);
+          case ImportOutcomeStatus.duplicateInTrash:
+            if (res.record != null) dupTrash.add(res.record!);
+          case ImportOutcomeStatus.failed:
+            failures.add((
+              name: dropped.name,
+              reason: res.errorMessage ?? 'GIF 校验失败',
+            ));
+        }
+      } catch (e) {
+        failures.add((name: dropped.name, reason: '读取拖拽文件失败：$e'));
+      } finally {
+        if (dropped.deleteAfterImport) {
+          try {
+            if (await file.exists()) await file.delete();
+          } catch (_) {}
+        }
+      }
+    }
+
+    if (!context.mounted) return;
+    final report = BatchImportReport(
+      imported: imported,
+      duplicateActive: dupActive,
+      duplicateInTrash: dupTrash,
+      failures: failures,
+      skippedNonGifCount: payload.skippedNonGifCount,
+    );
+
+    if (report.hasAnyWarningOrFailure) {
+      await showBatchImportReportDialog(
+        context: context,
+        report: report,
+        onRestoreTrashed: (trashed) async {
+          for (final m in trashed) {
+            await service.restoreFromTrash(m);
+          }
+          if (context.mounted) {
+            showSnack(context, '已从回收站恢复 ${trashed.length} 个条目。');
+          }
+        },
+      );
+    } else {
+      showSnack(context, '拖拽导入完成：${report.toSummaryString()}');
     }
   }
 

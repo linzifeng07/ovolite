@@ -6,6 +6,7 @@ import '../../app/providers.dart';
 import '../../app/theme.dart';
 import '../../core/config/supabase_config.dart';
 import '../library/library_actions.dart';
+import '../library/widgets/liquid_glass.dart';
 import '../sync/cloud_gateway.dart';
 import 'cloud_auth_controller.dart';
 
@@ -248,7 +249,7 @@ class _CloudSyncPanelState extends ConsumerState<CloudSyncPanel> {
 
   String _buildMusePromptSnippet(String endpointUrl, String token) {
     return '''
-请记住我的 MemeSync 表情包导入接口（仅限写入导入，可随时向它发送 GIF 或颜文字）：
+请记住我的 ovolite 表情包导入接口（仅限写入导入，可随时向它发送 GIF 或颜文字）：
 
 - 接口地址：$endpointUrl
 - 请求头：X-MemeSync-Token: $token
@@ -284,14 +285,10 @@ curl -X POST "$endpointUrl" \\
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // 1. Supabase project connection config
-        Container(
-          width: double.infinity,
+        LiquidGlass(
+          blurSigma: 20,
+          borderRadius: BorderRadius.circular(20),
           padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: p.cardSurface,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: p.border),
-          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -461,14 +458,10 @@ curl -X POST "$endpointUrl" \\
         // 2. Muse CLI Write-Only Ingest Tokens panel (when signed in)
         if (auth.isSignedIn && auth.config != null) ...[
           const SizedBox(height: 14),
-          Container(
-            width: double.infinity,
+          LiquidGlass(
+            blurSigma: 20,
+            borderRadius: BorderRadius.circular(20),
             padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: p.cardSurface,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: p.border),
-            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

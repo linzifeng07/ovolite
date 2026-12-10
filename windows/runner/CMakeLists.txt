@@ -8,6 +8,7 @@ project(runner LANGUAGES CXX)
 # Any new source files that you add to the application should be added here.
 add_executable(${BINARY_NAME} WIN32
   "clipboard_plugin.cpp"
+  "drop_import_plugin.cpp"
   "flutter_window.cpp"
   "main.cpp"
   "utils.cpp"

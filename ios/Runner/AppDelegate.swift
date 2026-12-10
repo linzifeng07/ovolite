@@ -18,5 +18,8 @@ import UIKit
     if let mediaRegistrar = engineBridge.pluginRegistry.registrar(forPlugin: "MediaImportPlugin") {
       MediaImportPlugin.register(with: mediaRegistrar)
     }
+    if let dropRegistrar = engineBridge.pluginRegistry.registrar(forPlugin: "DropImportPlugin") {
+      DropImportPlugin.register(with: dropRegistrar)
+    }
   }
 }

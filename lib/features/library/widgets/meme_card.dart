@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme.dart';
 import '../../../core/models/meme_item.dart';
+import 'liquid_glass.dart';
 
 /// Square rounded meme tile matching the uploaded dark & light mockups.
 ///
@@ -96,18 +97,18 @@ class _MemeCardState extends State<MemeCard> {
                   Positioned(
                     top: 8,
                     left: 8,
-                    child: _MiniPill(
+                    child: GlassMicroPill(
                       text: '冲突',
-                      bg: p.warningAmber.withValues(alpha: 0.94),
+                      tintColor: p.warningAmber.withValues(alpha: 0.85),
                     ),
                   )
                 else if (widget.meme.isDeleted)
                   Positioned(
                     top: 8,
                     left: 8,
-                    child: _MiniPill(
+                    child: GlassMicroPill(
                       text: '剩 ${widget.meme.remainingTrashDays} 天',
-                      bg: Colors.red.shade700.withValues(alpha: 0.88),
+                      tintColor: Colors.red.shade700.withValues(alpha: 0.82),
                     ),
                   )
                 else if (widget.meme.downloadState ==
@@ -195,13 +196,12 @@ class _MemeCardState extends State<MemeCard> {
                     ),
                   ),
 
-                // Bottom-right format badge matching mockup ("GIF" / "颜文字")
+                // Bottom-right Liquid Glass format badge ("GIF" / "颜文字")
                 Positioned(
                   right: 8,
                   bottom: 8,
-                  child: _MiniPill(
+                  child: GlassMicroPill(
                     text: widget.meme.isGif ? 'GIF' : '颜文字',
-                    bg: p.badgeBg,
                   ),
                 ),
               ],
@@ -321,34 +321,6 @@ class _MemeCardState extends State<MemeCard> {
               ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _MiniPill extends StatelessWidget {
-  const _MiniPill({required this.text, required this.bg});
-
-  final String text;
-  final Color bg;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(7),
-      ),
-      child: Text(
-        text,
-        style: const TextStyle(
-          color: Colors.white,
-          fontSize: 10.5,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 0.3,
-          height: 1.1,
         ),
       ),
     );

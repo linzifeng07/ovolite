@@ -7,6 +7,7 @@
 #include <memory>
 
 #include "clipboard_plugin.h"
+#include "drop_import_plugin.h"
 #include "win32_window.h"
 
 // A window that does nothing but host a Flutter view.
@@ -32,6 +33,9 @@ class FlutterWindow : public Win32Window {
 
   // Native Win32 GIF clipboard bridge.
   std::unique_ptr<ClipboardPlugin> clipboard_plugin_;
+
+  // Native Win32 drag-and-drop file import bridge.
+  std::unique_ptr<DropImportPlugin> drop_import_plugin_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

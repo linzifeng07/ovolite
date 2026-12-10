@@ -13,10 +13,12 @@ import 'package:memesync/core/storage/account_storage.dart';
 import 'package:memesync/core/storage/backup_service.dart';
 import 'package:memesync/core/storage/ios_photos_picker.dart';
 import 'package:memesync/features/auth/cloud_auth_controller.dart';
+import 'package:memesync/features/auth/secure_session_storage.dart';
 import 'package:memesync/features/library/library_service.dart';
 import 'package:memesync/features/sync/cloud_gateway.dart';
 import 'package:memesync/features/sync/sync_engine.dart';
 import 'package:path/path.dart' as p;
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// In-memory fake mirroring the exact PostgreSQL RPC + Storage contract for
 /// deterministic fault-injection testing.
@@ -630,6 +632,43 @@ void main() {
         );
     expect(container.read(scopedDbProvider), AccountStorage.defaultOfflineScope);
     expect(dbInitCount, 3);
+  });
+
+  test('SecureSupabaseLocalStorage normalizes flat and legacy wrapped session JSON for gotrue', () {
+    final flatSession = {
+      'access_token': 'header.payload.sig',
+      'token_type': 'bearer',
+      'expires_in': 3600,
+      'expires_at': 1999999999,
+      'refresh_token': 'refresh_abc',
+      'user': {
+        'id': '11111111-1111-1111-1111-111111111111',
+        'app_metadata': <String, dynamic>{},
+        'user_metadata': <String, dynamic>{},
+        'aud': 'authenticated',
+        'created_at': '2026-12-10T00:00:00.000Z',
+        'email': 'cat@example.com',
+      },
+    };
+
+    // 1. Flat JSON parses directly with gotrue Session.fromJson
+    final flatNormalized =
+        SecureSupabaseLocalStorage.normalizeSessionJson(jsonEncode(flatSession));
+    expect(flatNormalized, isNotNull);
+    final parsedFlat = Session.fromJson(jsonDecode(flatNormalized!) as Map<String, dynamic>);
+    expect(parsedFlat, isNotNull);
+    expect(parsedFlat!.user.id, '11111111-1111-1111-1111-111111111111');
+    expect(parsedFlat.refreshToken, 'refresh_abc');
+
+    // 2. Legacy {"currentSession": ...} payload is seamlessly unwrapped without losing login!
+    final legacyNormalized = SecureSupabaseLocalStorage.normalizeSessionJson(
+      jsonEncode({'currentSession': flatSession}),
+    );
+    expect(legacyNormalized, isNotNull);
+    final parsedLegacy =
+        Session.fromJson(jsonDecode(legacyNormalized!) as Map<String, dynamic>);
+    expect(parsedLegacy, isNotNull);
+    expect(parsedLegacy!.user.email, 'cat@example.com');
   });
 }
 

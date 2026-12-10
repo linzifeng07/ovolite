@@ -10,6 +10,7 @@ import '../../core/storage/account_storage.dart';
 import '../auth/cloud_sync_card.dart';
 import '../clipboard_poc/clipboard_poc_page.dart';
 import '../library/library_actions.dart';
+import '../library/widgets/liquid_glass.dart';
 
 class SettingsView extends ConsumerStatefulWidget {
   const SettingsView({super.key, this.onCloseDesktop});
@@ -62,7 +63,7 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
     final isDesktop = Platform.isMacOS || Platform.isWindows;
 
     return ListView(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 110),
       children: [
         Row(
           children: [
@@ -269,13 +270,10 @@ class _SectionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = MemeSyncPalette.of(context);
-    return Container(
+    return LiquidGlass(
+      blurSigma: 20,
+      borderRadius: BorderRadius.circular(20),
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: p.cardSurface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: p.border),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

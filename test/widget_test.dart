@@ -129,7 +129,7 @@ void main() {
     );
     await _pumpRealAsync(tester);
 
-    expect(find.text('MemeSync'), findsOneWidget);
+    expect(find.text('ovolite'), findsOneWidget);
     expect(find.text('表情库'), findsOneWidget);
     expect(find.text('收藏'), findsOneWidget);
     expect(find.text('最近使用'), findsOneWidget);
@@ -168,7 +168,7 @@ void main() {
     );
     await _pumpRealAsync(tester);
 
-    expect(find.text('MemeSync'), findsOneWidget);
+    expect(find.text('ovolite'), findsOneWidget);
     expect(find.text('全部'), findsWidgets);
     expect(find.text('收藏'), findsOneWidget);
     expect(find.text('分类'), findsOneWidget);

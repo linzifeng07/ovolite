@@ -89,13 +89,13 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "com.memesync" "\0"
-            VALUE "FileDescription", "memesync" "\0"
+            VALUE "CompanyName", "ovolite" "\0"
+            VALUE "FileDescription", "ovolite" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "memesync" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 com.memesync. All rights reserved." "\0"
+            VALUE "InternalName", "ovolite" "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 ovolite. All rights reserved." "\0"
             VALUE "OriginalFilename", "memesync.exe" "\0"
-            VALUE "ProductName", "memesync" "\0"
+            VALUE "ProductName", "ovolite" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

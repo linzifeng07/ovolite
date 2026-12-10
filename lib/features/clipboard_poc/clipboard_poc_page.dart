@@ -382,7 +382,7 @@ class _ClipboardPocPageState extends State<ClipboardPocPage> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('MemeSync · 阶段 0 剪贴板技术验证'),
+        title: const Text('ovolite · 剪贴板自检与诊断台'),
         backgroundColor: cs.surfaceContainerHighest,
         actions: [
           TextButton.icon(

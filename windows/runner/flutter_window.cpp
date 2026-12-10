@@ -1,5 +1,7 @@
 #include "flutter_window.h"
 
+#include <shellapi.h>
+
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
@@ -27,6 +29,9 @@ bool FlutterWindow::OnCreate() {
   RegisterPlugins(flutter_controller_->engine());
   clipboard_plugin_ = std::make_unique<ClipboardPlugin>(
       flutter_controller_->engine()->messenger(), GetHandle());
+  drop_import_plugin_ = std::make_unique<DropImportPlugin>(
+      flutter_controller_->engine()->messenger());
+  DragAcceptFiles(GetHandle(), TRUE);
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -42,6 +47,8 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  DragAcceptFiles(GetHandle(), FALSE);
+  drop_import_plugin_.reset();
   clipboard_plugin_.reset();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
@@ -65,6 +72,11 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
 
   switch (message) {
+    case WM_DROPFILES:
+      if (drop_import_plugin_) {
+        drop_import_plugin_->HandleDropFiles(reinterpret_cast<HDROP>(wparam));
+      }
+      return 0;
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();
       break;

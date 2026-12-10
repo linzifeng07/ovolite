@@ -20,7 +20,7 @@ class MemeSyncApp extends ConsumerWidget {
     };
 
     return MaterialApp(
-      title: 'MemeSync',
+      title: 'ovolite',
       debugShowCheckedModeBanner: false,
       theme: MemeSyncTheme.light(),
       darkTheme: MemeSyncTheme.dark(),
