@@ -14,6 +14,8 @@ import 'package:memesync/core/storage/account_storage.dart';
 import 'package:memesync/core/storage/backup_service.dart';
 import 'package:memesync/core/storage/ios_photos_picker.dart';
 import 'package:memesync/features/library/library_service.dart';
+import 'package:memesync/features/library/widgets/meme_card.dart';
+import 'package:memesync/features/library/widgets/mobile_gif_preview.dart';
 
 final Uint8List _kTinyStaticPng = Uint8List.fromList(const [
   0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
@@ -214,6 +216,103 @@ void main() {
       await tester.pump();
     }
     expect(tester.takeException(), isNull);
+    await _disposeTree(tester);
+  });
+
+  testWidgets('Mobile light-hold opens GIF preview, scrubs to neighbor, and drops to menu', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await tester.runAsync(() async {
+      final baseGif =
+          File('assets/test_fixtures/sample_multiframe.gif').readAsBytesSync();
+      await service.importGifBytes(
+        bytes: _uniqueGif(baseGif, 1),
+        sourceName: 'first_cat.gif',
+        category: '猫猫',
+        runInIsolate: false,
+      );
+      await service.importKaomoji(
+        rawText: '(=^･ω･^=)',
+        title: '第二张颜文字',
+        category: '猫猫',
+      );
+    });
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appEnvironmentProvider.overrideWith((ref) async => env),
+        ],
+        child: const MemeSyncApp(),
+      ),
+    );
+    await _pumpRealAsync(tester);
+
+    // Find the two MemeCard tiles inside the grid (not the top 'GIF' filter pill!).
+    final gifCard = find.ancestor(
+      of: find.descendant(
+        of: find.byType(MemeCard),
+        matching: find.text('GIF'),
+      ),
+      matching: find.byType(MemeCard),
+    );
+    final kaomojiCard = find.ancestor(
+      of: find.text('(=^･ω･^=)'),
+      matching: find.byType(MemeCard),
+    );
+    expect(gifCard, findsOneWidget);
+    expect(kaomojiCard, findsOneWidget);
+
+    final gifCenter = tester.getCenter(gifCard);
+    final kaomojiCenter = tester.getCenter(kaomojiCard);
+
+    // 1. Light-hold (260ms) on the GIF card -> enlarged GIF preview opens!
+    final gesture = await tester.startGesture(gifCenter);
+    await tester.pump(const Duration(milliseconds: 260));
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(find.text('GIF 预览'), findsOneWidget);
+    expect(find.textContaining('160×160 · 8 帧'), findsOneWidget);
+
+    // 2. Scrub finger without lifting onto the neighboring Kaomoji card -> preview switches!
+    await gesture.moveTo(kaomojiCenter);
+    await tester.pump(const Duration(milliseconds: 160));
+
+    expect(
+      find.descendant(
+        of: find.byType(MobileGifPreviewOverlay),
+        matching: find.text('第二张颜文字'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('GIF 预览'), findsNothing);
+
+    // 3. Release anywhere outside bottom capsule -> preview immediately closes!
+    await gesture.up();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.textContaining('拖到此处松手打开更多操作'), findsNothing);
+
+    // 4. Hold again and drag onto bottom action capsule -> release opens action sheet!
+    final gesture2 = await tester.startGesture(gifCenter);
+    await tester.pump(const Duration(milliseconds: 260));
+    await tester.pump(const Duration(milliseconds: 50));
+
+    final dropPill = find.textContaining('拖到此处松手打开更多操作');
+    expect(dropPill, findsOneWidget);
+    final pillCenter = tester.getCenter(dropPill);
+
+    await gesture2.moveTo(pillCenter);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.textContaining('松手打开操作菜单'), findsOneWidget);
+
+    await gesture2.up();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('编辑名称、分类与标签'), findsOneWidget);
+
     await _disposeTree(tester);
   });
 }

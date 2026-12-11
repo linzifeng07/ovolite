@@ -47,8 +47,9 @@
 
 ## 核心特性
 
-- **Apple iOS 26 原生液态玻璃（Liquid Glass）**
+- **Apple iOS 26 原生液态玻璃（Liquid Glass）与轻按滑屏连看预览**
   - iPhone 端直接接入 iOS 26 原生 UIKit `UIGlassEffect`、`UIGlassContainerEffect`、`UICornerConfiguration.capsule()`、`UIButton.Configuration.glass()` 与原生 `UISegmentedControl`：悬浮品牌胶囊、圆形玻璃搜索按钮、分段滑动放大透镜、底部悬浮液态玻璃导航坞（支持手指滑动切换与触感反馈）+ 伴随 `+` 玻璃球（旧版 iOS 自动回退为原生 `UIBlurEffect`）。
+  - **iPhone 轻按预览与滑屏连看**：单击保持零延迟直接复制；轻按卡片约 0.2 秒即弹出悬浮液态玻璃动图预览（自动避开手指遮挡、按原比例完整播放动图），手指不松开滑动到相邻卡片可实时连看并带触感反馈，松手即恢复；拖到底部液态玻璃胶囊松手可展开系统分享 / 收藏 / 编辑 / 删除菜单。
   - macOS 端采用一体化透明标题栏 + 悬浮磨砂侧边栏与顶栏，默认提供 **极简奶油白** 与 **高级黑** 双主题及可爱小猫咪封面图标。
 - **GIF 原始字节 100% 无损管理**
   - 导入时后台流式校验 `GIF87a`/`GIF89a`、20 MiB / 2048px / 500 帧 / 100M 总像素预算，按 SHA-256 同账户去重，原子写入应用私有目录，**绝不重编码原图**。

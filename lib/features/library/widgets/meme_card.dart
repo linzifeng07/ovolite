@@ -1,10 +1,12 @@
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme.dart';
 import '../../../core/models/meme_item.dart';
 import 'liquid_glass.dart';
+import 'mobile_gif_preview.dart';
 
 /// Square rounded meme tile matching the uploaded dark & light mockups.
 ///
@@ -22,6 +24,8 @@ class MemeCard extends StatefulWidget {
     required this.onSecondaryAction,
     required this.onToggleFavorite,
     required this.onOpenDetail,
+    this.holdPreviewController,
+    this.onPreviewOpenMenu,
   });
 
   final MemeRecord meme;
@@ -32,6 +36,8 @@ class MemeCard extends StatefulWidget {
   final void Function(Offset? globalPosition) onSecondaryAction;
   final VoidCallback onToggleFavorite;
   final VoidCallback onOpenDetail;
+  final MobileHoldPreviewController? holdPreviewController;
+  final void Function(MemeRecord meme)? onPreviewOpenMenu;
 
   @override
   State<MemeCard> createState() => _MemeCardState();
@@ -42,9 +48,263 @@ class _MemeCardState extends State<MemeCard> {
   bool _pressed = false;
 
   @override
+  void initState() {
+    super.initState();
+    _registerPreviewTarget();
+  }
+
+  @override
+  void didUpdateWidget(covariant MemeCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.holdPreviewController != widget.holdPreviewController ||
+        oldWidget.meme.id != widget.meme.id) {
+      oldWidget.holdPreviewController?.unregisterTarget(oldWidget.meme.id);
+    }
+    _registerPreviewTarget();
+  }
+
+  @override
+  void dispose() {
+    widget.holdPreviewController?.unregisterTarget(widget.meme.id);
+    super.dispose();
+  }
+
+  void _registerPreviewTarget() {
+    final ctrl = widget.holdPreviewController;
+    if (ctrl == null) return;
+    ctrl.registerTarget(
+      PreviewCardTarget(
+        meme: widget.meme,
+        thumbFile: widget.thumbFile,
+        originalFile: widget.originalFile,
+        contextGetter: () => mounted ? context : null,
+      ),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
     final p = MemeSyncPalette.of(context);
     final isDesktop = Platform.isMacOS || Platform.isWindows;
+    final previewCtrl = widget.holdPreviewController;
+
+    Widget buildCardSurface(bool isScrubHighlighted) {
+      final highlighted = _hovered || isScrubHighlighted;
+      return AnimatedScale(
+        scale: isScrubHighlighted
+            ? 0.94
+            : (_pressed ? 0.965 : 1.0),
+        duration: const Duration(milliseconds: 110),
+        curve: Curves.easeOut,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          decoration: BoxDecoration(
+            color: p.cardSurface,
+            borderRadius: BorderRadius.circular(widget.borderRadius),
+            border: Border.all(
+              color: highlighted
+                  ? p.accentEnd.withValues(alpha: 0.92)
+                  : p.border.withValues(alpha: 0.7),
+              width: isScrubHighlighted ? 2.2 : (highlighted ? 1.5 : 1),
+            ),
+            boxShadow: highlighted
+                ? [
+                    BoxShadow(
+                      color: p.accentEnd.withValues(alpha: 0.22),
+                      blurRadius: 14,
+                      offset: const Offset(0, 6),
+                    ),
+                  ]
+                : null,
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (widget.meme.isGif)
+                _buildGifVisual(p)
+              else
+                _buildKaomojiVisual(p),
+
+              // Top-left status pill (conflict / trash / cloud-not-downloaded / favorite heart)
+              if (widget.meme.hasConflict)
+                Positioned(
+                  top: 8,
+                  left: 8,
+                  child: GlassMicroPill(
+                    text: '冲突',
+                    tintColor: p.warningAmber.withValues(alpha: 0.85),
+                  ),
+                )
+              else if (widget.meme.isDeleted)
+                Positioned(
+                  top: 8,
+                  left: 8,
+                  child: GlassMicroPill(
+                    text: '剩 ${widget.meme.remainingTrashDays} 天',
+                    tintColor: Colors.red.shade700.withValues(alpha: 0.82),
+                  ),
+                )
+              else if (widget.meme.downloadState ==
+                  MemeDownloadState.downloading)
+                Positioned(
+                  top: 8,
+                  left: 8,
+                  child: Container(
+                    padding: const EdgeInsets.all(5),
+                    decoration: BoxDecoration(
+                      color: p.badgeBg,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const SizedBox(
+                      width: 12,
+                      height: 12,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                )
+              else if (widget.meme.needsDownload)
+                Positioned(
+                  top: 8,
+                  left: 8,
+                  child: Container(
+                    padding: const EdgeInsets.all(5),
+                    decoration: BoxDecoration(
+                      color: p.badgeBg,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.cloud_download_outlined,
+                      size: 13,
+                      color: Colors.white,
+                    ),
+                  ),
+                )
+              else if (widget.meme.isFavorite && !_hovered)
+                Positioned(
+                  top: 8,
+                  left: 8,
+                  child: Container(
+                    padding: const EdgeInsets.all(5),
+                    decoration: BoxDecoration(
+                      color: p.badgeBg,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.favorite_rounded,
+                      size: 13,
+                      color: Color(0xFFFF5E8A),
+                    ),
+                  ),
+                ),
+
+              // Desktop hover quick actions (favorite + detail/menu)
+              if (isDesktop && _hovered && !widget.meme.isDeleted)
+                Positioned(
+                  top: 8,
+                  right: 8,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _HoverIconButton(
+                        tooltip: widget.meme.isFavorite ? '取消收藏' : '收藏',
+                        icon: widget.meme.isFavorite
+                            ? Icons.favorite_rounded
+                            : Icons.favorite_border_rounded,
+                        iconColor: widget.meme.isFavorite
+                            ? const Color(0xFFFF5E8A)
+                            : Colors.white,
+                        onTap: widget.onToggleFavorite,
+                      ),
+                      const SizedBox(width: 6),
+                      _HoverIconButton(
+                        tooltip: '详情与更多',
+                        icon: Icons.more_horiz_rounded,
+                        iconColor: Colors.white,
+                        onTap: widget.onOpenDetail,
+                      ),
+                    ],
+                  ),
+                ),
+
+              // Bottom-right Liquid Glass format badge ("GIF" / "颜文字")
+              Positioned(
+                right: 8,
+                bottom: 8,
+                child: GlassMicroPill(
+                  text: widget.meme.isGif ? 'GIF' : '颜文字',
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final Widget visual = previewCtrl != null
+        ? ListenableBuilder(
+            listenable: previewCtrl,
+            builder: (_, _) =>
+                buildCardSurface(previewCtrl.activeMemeId == widget.meme.id),
+          )
+        : buildCardSurface(false);
+
+    if (previewCtrl != null) {
+      return RawGestureDetector(
+        behavior: HitTestBehavior.opaque,
+        gestures: <Type, GestureRecognizerFactory>{
+          TapGestureRecognizer:
+              GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(
+            TapGestureRecognizer.new,
+            (instance) {
+              instance.onTapDown = (_) => setState(() => _pressed = true);
+              instance.onTapUp = (_) => setState(() => _pressed = false);
+              instance.onTapCancel = () => setState(() => _pressed = false);
+              instance.onTap = widget.onTap;
+            },
+          ),
+          LongPressGestureRecognizer:
+              GestureRecognizerFactoryWithHandlers<LongPressGestureRecognizer>(
+            () => LongPressGestureRecognizer(
+              duration: const Duration(milliseconds: 220),
+            ),
+            (instance) {
+              instance.onLongPressStart = (details) {
+                if (_pressed) setState(() => _pressed = false);
+                previewCtrl.startPreview(
+                  memeId: widget.meme.id,
+                  globalPosition: details.globalPosition,
+                  screenSize: MediaQuery.sizeOf(context),
+                );
+              };
+              instance.onLongPressMoveUpdate = (details) {
+                previewCtrl.updatePointer(
+                  globalPosition: details.globalPosition,
+                  screenSize: MediaQuery.sizeOf(context),
+                );
+              };
+              instance.onLongPressEnd = (_) {
+                previewCtrl.endPreview(
+                  onOpenMenu: (targetMeme) {
+                    final handler = widget.onPreviewOpenMenu;
+                    if (handler != null) {
+                      handler(targetMeme);
+                    } else {
+                      widget.onSecondaryAction(null);
+                    }
+                  },
+                );
+              };
+              instance.onLongPressCancel = previewCtrl.cancelPreview;
+            },
+          ),
+        },
+        child: visual,
+      );
+    }
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -58,156 +318,7 @@ class _MemeCardState extends State<MemeCard> {
         onLongPress: () => widget.onSecondaryAction(null),
         onSecondaryTapUp: (details) =>
             widget.onSecondaryAction(details.globalPosition),
-        child: AnimatedScale(
-          scale: _pressed ? 0.965 : 1.0,
-          duration: const Duration(milliseconds: 110),
-          curve: Curves.easeOut,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 150),
-            decoration: BoxDecoration(
-              color: p.cardSurface,
-              borderRadius: BorderRadius.circular(widget.borderRadius),
-              border: Border.all(
-                color: _hovered
-                    ? p.accentEnd.withValues(alpha: 0.85)
-                    : p.border.withValues(alpha: 0.7),
-                width: _hovered ? 1.5 : 1,
-              ),
-              boxShadow: _hovered
-                  ? [
-                      BoxShadow(
-                        color: p.accentEnd.withValues(alpha: 0.18),
-                        blurRadius: 14,
-                        offset: const Offset(0, 6),
-                      ),
-                    ]
-                  : null,
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                if (widget.meme.isGif)
-                  _buildGifVisual(p)
-                else
-                  _buildKaomojiVisual(p),
-
-                // Top-left status pill (conflict / trash / cloud-not-downloaded / favorite heart)
-                if (widget.meme.hasConflict)
-                  Positioned(
-                    top: 8,
-                    left: 8,
-                    child: GlassMicroPill(
-                      text: '冲突',
-                      tintColor: p.warningAmber.withValues(alpha: 0.85),
-                    ),
-                  )
-                else if (widget.meme.isDeleted)
-                  Positioned(
-                    top: 8,
-                    left: 8,
-                    child: GlassMicroPill(
-                      text: '剩 ${widget.meme.remainingTrashDays} 天',
-                      tintColor: Colors.red.shade700.withValues(alpha: 0.82),
-                    ),
-                  )
-                else if (widget.meme.downloadState ==
-                    MemeDownloadState.downloading)
-                  Positioned(
-                    top: 8,
-                    left: 8,
-                    child: Container(
-                      padding: const EdgeInsets.all(5),
-                      decoration: BoxDecoration(
-                        color: p.badgeBg,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const SizedBox(
-                        width: 12,
-                        height: 12,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                  )
-                else if (widget.meme.needsDownload)
-                  Positioned(
-                    top: 8,
-                    left: 8,
-                    child: Container(
-                      padding: const EdgeInsets.all(5),
-                      decoration: BoxDecoration(
-                        color: p.badgeBg,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.cloud_download_outlined,
-                        size: 13,
-                        color: Colors.white,
-                      ),
-                    ),
-                  )
-                else if (widget.meme.isFavorite && !_hovered)
-                  Positioned(
-                    top: 8,
-                    left: 8,
-                    child: Container(
-                      padding: const EdgeInsets.all(5),
-                      decoration: BoxDecoration(
-                        color: p.badgeBg,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.favorite_rounded,
-                        size: 13,
-                        color: Color(0xFFFF5E8A),
-                      ),
-                    ),
-                  ),
-
-                // Desktop hover quick actions (favorite + detail/menu)
-                if (isDesktop && _hovered && !widget.meme.isDeleted)
-                  Positioned(
-                    top: 8,
-                    right: 8,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _HoverIconButton(
-                          tooltip: widget.meme.isFavorite ? '取消收藏' : '收藏',
-                          icon: widget.meme.isFavorite
-                              ? Icons.favorite_rounded
-                              : Icons.favorite_border_rounded,
-                          iconColor: widget.meme.isFavorite
-                              ? const Color(0xFFFF5E8A)
-                              : Colors.white,
-                          onTap: widget.onToggleFavorite,
-                        ),
-                        const SizedBox(width: 6),
-                        _HoverIconButton(
-                          tooltip: '详情与更多',
-                          icon: Icons.more_horiz_rounded,
-                          iconColor: Colors.white,
-                          onTap: widget.onOpenDetail,
-                        ),
-                      ],
-                    ),
-                  ),
-
-                // Bottom-right Liquid Glass format badge ("GIF" / "颜文字")
-                Positioned(
-                  right: 8,
-                  bottom: 8,
-                  child: GlassMicroPill(
-                    text: widget.meme.isGif ? 'GIF' : '颜文字',
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+        child: visual,
       ),
     );
   }

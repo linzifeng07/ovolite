@@ -16,6 +16,7 @@ import 'widgets/brand_logo.dart';
 import 'widgets/dialogs.dart';
 import 'widgets/liquid_glass.dart';
 import 'widgets/meme_card.dart';
+import 'widgets/mobile_gif_preview.dart';
 
 class LibraryPage extends ConsumerStatefulWidget {
   const LibraryPage({super.key});
@@ -27,6 +28,7 @@ class LibraryPage extends ConsumerStatefulWidget {
 class _LibraryPageState extends ConsumerState<LibraryPage>
     with WidgetsBindingObserver {
   final TextEditingController _searchCtrl = TextEditingController();
+  late final MobileHoldPreviewController _mobilePreviewCtrl;
   StreamSubscription<bool>? _dragHoverSub;
   StreamSubscription<DragDropPayload>? _dropSub;
   bool _isDraggingFiles = false;
@@ -34,6 +36,17 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
   @override
   void initState() {
     super.initState();
+    _mobilePreviewCtrl = MobileHoldPreviewController(
+      onEnsureLocalOriginal: (meme) async {
+        final engine = ref.read(cloudAuthProvider.notifier).activeEngine;
+        if (engine == null) return;
+        try {
+          await engine.downloadAndVerifyOriginal(meme);
+        } catch (_) {
+          // Silent failure during quick preview; full error shows on explicit copy.
+        }
+      },
+    );
     WidgetsBinding.instance.addObserver(this);
     DragDropImporter.instance.attach();
     _dragHoverSub = DragDropImporter.instance.draggingStream.listen((active) {
@@ -68,6 +81,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
 
   @override
   void dispose() {
+    _mobilePreviewCtrl.dispose();
     _dragHoverSub?.cancel();
     _dropSub?.cancel();
     WidgetsBinding.instance.removeObserver(this);
@@ -929,6 +943,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
                     14,
                     bottomSafe + 102,
                   ),
+                  holdPreviewController: _mobilePreviewCtrl,
                 ),
 
               // Subtle top & bottom safe-area scroll edge softeners (Apple iOS 26 scrollEdgeEffect)
@@ -1113,16 +1128,33 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
                 ),
 
               // Layer 3: Signature Native iOS 26 UIGlassContainerEffect Floating Dock + '+' Orb
+              // Smoothly fades out while hold-preview is active so the bottom drop pill owns the slot.
               Positioned(
                 left: 16,
                 right: 16,
                 bottom: bottomSafe + 10,
-                child: IosLiquidGlassDock(
-                  selectedIndex: ui.mobileBottomTab,
-                  showAddButton: !isSettingsTab,
-                  onTabSelected: notifier.setMobileBottomTab,
-                  onAddPressed: () => _showMobileImportSheet(context, ui),
+                child: ListenableBuilder(
+                  listenable: _mobilePreviewCtrl,
+                  builder: (_, child) => IgnorePointer(
+                    ignoring: _mobilePreviewCtrl.isActive,
+                    child: AnimatedOpacity(
+                      opacity: _mobilePreviewCtrl.isActive ? 0.0 : 1.0,
+                      duration: const Duration(milliseconds: 140),
+                      child: child,
+                    ),
+                  ),
+                  child: IosLiquidGlassDock(
+                    selectedIndex: ui.mobileBottomTab,
+                    showAddButton: !isSettingsTab,
+                    onTabSelected: notifier.setMobileBottomTab,
+                    onAddPressed: () => _showMobileImportSheet(context, ui),
+                  ),
                 ),
+              ),
+
+              // Layer 4: Light-Hold Enlarged Animated GIF Preview + Scrub-to-Switch Overlay
+              Positioned.fill(
+                child: MobileGifPreviewOverlay(controller: _mobilePreviewCtrl),
               ),
             ],
           ),
@@ -1342,6 +1374,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
     required double spacing,
     required double borderRadius,
     required EdgeInsets padding,
+    MobileHoldPreviewController? holdPreviewController,
   }) {
     final service = ref.read(libraryServiceProvider);
 
@@ -1362,6 +1395,9 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
           thumbFile: service.resolveThumbFile(meme),
           originalFile: service.resolveOriginalFile(meme),
           borderRadius: borderRadius,
+          holdPreviewController: holdPreviewController,
+          onPreviewOpenMenu: (targetMeme) =>
+              LibraryActions.showItemContextMenu(context, ref, targetMeme, null),
           onTap: () {
             if (meme.isDeleted) {
               LibraryActions.openDetail(context, ref, meme);
