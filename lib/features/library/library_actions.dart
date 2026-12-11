@@ -46,6 +46,7 @@ class LibraryActions {
     const gifGroup = XTypeGroup(
       label: 'GIF Images',
       extensions: ['gif'],
+      mimeTypes: ['image/gif'],
       uniformTypeIdentifiers: ['com.compuserve.gif'],
     );
     final files = await openFiles(acceptedTypeGroups: const [gifGroup]);
@@ -366,6 +367,39 @@ class LibraryActions {
     final safeName =
         meme.title.replaceAll(RegExp(r'[^a-zA-Z0-9\u4e00-\u9fa5._-]'), '_');
     final suggested = '${safeName.isEmpty ? meme.id : safeName}.gif';
+    final service = ref.read(libraryServiceProvider);
+
+    if (Platform.isAndroid) {
+      if (meme.localOriginalRelPath == null) {
+        showSnack(context, '本地尚未缓存该 GIF 原文件，无法导出。', isError: true);
+        return;
+      }
+      try {
+        await service.storage.readAndVerifyOriginal(
+          relativePath: meme.localOriginalRelPath!,
+          expectedSha256: meme.sha256,
+          expectedByteSize: meme.byteSize,
+        );
+        final srcFile =
+            service.storage.resolveRelativePath(meme.localOriginalRelPath!);
+        final res = await service.clipboard.saveGifFileAndroid(
+          sourcePath: srcFile.path,
+          suggestedName: suggested,
+          expectedSha256: meme.sha256,
+        );
+        if (!context.mounted || res.errorCode == 'cancelled') return;
+        showSnack(
+          context,
+          res.ok ? (res.notice ?? '原图已导出：$suggested') : '导出原图失败：${res.errorMessage}',
+          isError: !res.ok,
+        );
+      } catch (e) {
+        if (context.mounted) {
+          showSnack(context, '导出原图失败：$e', isError: true);
+        }
+      }
+      return;
+    }
 
     final location = await getSaveLocation(
       suggestedName: suggested,
@@ -373,13 +407,13 @@ class LibraryActions {
         XTypeGroup(
           label: 'GIF Image',
           extensions: ['gif'],
+          mimeTypes: ['image/gif'],
           uniformTypeIdentifiers: ['com.compuserve.gif'],
         ),
       ],
     );
     if (location == null || !context.mounted) return;
 
-    final service = ref.read(libraryServiceProvider);
     try {
       await service.backupService.exportSingleOriginal(
         meme: meme,
@@ -463,7 +497,7 @@ class LibraryActions {
       onCopyFile: meme.isGif && (Platform.isMacOS || Platform.isWindows)
           ? () => copyFileReference(context, ref, meme)
           : null,
-      onIosShare: meme.isGif && Platform.isIOS
+      onIosShare: meme.isGif && (Platform.isIOS || Platform.isAndroid)
           ? () => shareIos(context, ref, meme)
           : null,
       onExportOriginal: meme.isGif
@@ -593,12 +627,16 @@ class LibraryActions {
                       _dispatchMenuAction(context, ref, meme, 'copy_raw', service);
                     },
                   ),
-                  if (meme.isGif && Platform.isIOS)
+                  if (meme.isGif && (Platform.isIOS || Platform.isAndroid))
                     ListTile(
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(18),
                       ),
-                      leading: const Icon(Icons.ios_share_rounded),
+                      leading: Icon(
+                        Platform.isIOS
+                            ? Icons.ios_share_rounded
+                            : Icons.share_rounded,
+                      ),
                       title: const Text('系统分享原始 GIF'),
                       subtitle: const Text('绕过部分软件剪贴板限制，不写回相册'),
                       onTap: () {

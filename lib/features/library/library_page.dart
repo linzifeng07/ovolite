@@ -1311,8 +1311,12 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
                     borderRadius: BorderRadius.circular(18),
                   ),
                   leading: const Icon(Icons.folder_open_rounded),
-                  title: const Text('从“文件”导入 GIF'),
-                  subtitle: const Text('选择本地或 iCloud Drive 中的 .gif 文件'),
+                  title: Text(Platform.isAndroid ? '从系统文件 / 相册导入 GIF' : '从“文件”导入 GIF'),
+                  subtitle: Text(
+                    Platform.isAndroid
+                        ? '选择本地或相册中的 .gif 原图（不重编码，支持多选）'
+                        : '选择本地或 iCloud Drive 中的 .gif 文件',
+                  ),
                   onTap: () {
                     Navigator.of(ctx).pop();
                     LibraryActions.importGifFromFiles(

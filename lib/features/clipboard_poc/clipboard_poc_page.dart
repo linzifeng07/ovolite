@@ -89,6 +89,7 @@ class _ClipboardPocPageState extends State<ClipboardPocPage> {
       const gifGroup = XTypeGroup(
         label: 'GIF Images',
         extensions: ['gif'],
+        mimeTypes: ['image/gif'],
         uniformTypeIdentifiers: ['com.compuserve.gif'],
       );
       final picked = await openFile(acceptedTypeGroups: const [gifGroup]);
@@ -379,6 +380,7 @@ class _ClipboardPocPageState extends State<ClipboardPocPage> {
     final isWindows = Platform.isWindows;
     final isMacOS = Platform.isMacOS;
     final isIOS = Platform.isIOS;
+    final isAndroid = Platform.isAndroid;
 
     return Scaffold(
       appBar: AppBar(
@@ -415,6 +417,7 @@ class _ClipboardPocPageState extends State<ClipboardPocPage> {
             isWindows: isWindows,
             isMacOS: isMacOS,
             isIOS: isIOS,
+            isAndroid: isAndroid,
           ),
           const SizedBox(height: 16),
           if (_lastReadResult != null) ...[
@@ -582,10 +585,13 @@ class _ClipboardPocPageState extends State<ClipboardPocPage> {
     required bool isWindows,
     required bool isMacOS,
     required bool isIOS,
+    required bool isAndroid,
   }) {
     final rawLabel = isWindows
         ? '实验：复制注册格式 "GIF" 原始字节'
-        : '复制 GIF 原始字节 (com.compuserve.gif)';
+        : isAndroid
+            ? '复制 GIF 原始字节 (ClipData image/gif)'
+            : '复制 GIF 原始字节 (com.compuserve.gif)';
 
     return Card(
       child: Padding(
@@ -630,10 +636,10 @@ class _ClipboardPocPageState extends State<ClipboardPocPage> {
                     label: const Text('实验：fileURL + com.compuserve.gif'),
                   ),
                 ],
-                if (isIOS)
+                if (isIOS || isAndroid)
                   OutlinedButton.icon(
                     onPressed: _busy ? null : _runIosShareFile,
-                    icon: const Icon(Icons.ios_share),
+                    icon: Icon(isIOS ? Icons.ios_share : Icons.share),
                     label: const Text('备用：系统分享原始 GIF 文件'),
                   ),
                 TextButton.icon(

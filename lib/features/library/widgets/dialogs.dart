@@ -247,7 +247,12 @@ class _MemeDetailContentState extends State<_MemeDetailContent> {
                 if (widget.onIosShare != null)
                   OutlinedButton.icon(
                     onPressed: widget.onIosShare,
-                    icon: const Icon(Icons.ios_share_rounded, size: 18),
+                    icon: Icon(
+                      Platform.isIOS
+                          ? Icons.ios_share_rounded
+                          : Icons.share_rounded,
+                      size: 18,
+                    ),
                     label: const Text('系统分享'),
                   ),
                 if (widget.onExportOriginal != null)

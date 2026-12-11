@@ -9,12 +9,12 @@
 </p>
 
 <p align="center">
-  面向 <strong>macOS</strong>、<strong>iPhone（自签证书 / iOS 26 Liquid Glass）</strong> 与 <strong>Windows</strong> 的私人表情包库（明确不开发 Android）。<br />
-  坚持原始 GIF 字节永不重编码、支持三端拖拽自动导入、Supabase 私有云同步与 Muse 命令行直连接口。
+  面向 <strong>macOS</strong>、<strong>iPhone（自签证书 / iOS 26 Liquid Glass）</strong>、<strong>Windows</strong> 与 <strong>Android</strong> 的私人表情包库。<br />
+  坚持原始 GIF 字节永不重编码、支持多端无损导入、Supabase 私有云同步与 Muse 命令行直连接口。
 </p>
 
 <p align="center">
-  <a href="https://github.com/linzifeng07/ovolite/releases/latest"><strong>下载最新 Release（macOS / iPhone / Windows）</strong></a>
+  <a href="https://github.com/linzifeng07/ovolite/releases/latest"><strong>下载最新 Release（macOS / iPhone / Windows / Android）</strong></a>
   ·
   <a href="docs/supabase-setup.md">云同步部署指南</a>
   ·
@@ -42,6 +42,7 @@
 | **macOS (Apple Silicon)** | `ovolite-macos-arm64.zip` | 解压得到 `ovolite.app`，拖入「应用程序」即可；若首次打开提示未签名，在「系统设置 → 隐私与安全性」中允许打开，或执行 `xattr -dr com.apple.quarantine /Applications/ovolite.app` |
 | **iPhone (自签证书)** | `ovolite-unsigned.ipa` | 未签名包，零 App Groups / 付费门户依赖，直接导入个人自签工具签名安装。**升级时直接覆盖安装即可保留全部本地 GIF 与云同步登录凭证** |
 | **Windows (x64)** | `ovolite-windows-x64.zip` | 免安装便携包，解压后双击 `ovolite\ovolite.exe` 即可运行（已内置 VC++ 运行时 DLL，已通过 Windows 11 原生 Win32 剪贴板 SHA-256 集成测试；若 SmartScreen 首次提示未签名，点击「更多信息 → 仍要运行」即可） |
+| **Android (通用 APK)** | `ovolite-android.apk` | 支持 `arm64-v8a` / `armeabi-v7a` / `x86_64`（Android 7.0+，API 24–36），下载直接安装；内置原生 `FileProvider` GIF 剪贴板、`ACTION_SEND` 系统分享与 SAF 无损原图导出 |
 
 ---
 
@@ -59,7 +60,7 @@
   - **iOS**：原生 `UIDropInteraction` 支持分屏/跨应用拖入，直接拷贝原始 `com.compuserve.gif` 字节。
   - **Windows**：支持原生 `WM_DROPFILES` 文件拖入自动导入。
 - **跨端剪贴板显式语义 & 浏览器兼容**
-  - 每次复制前校验本地文件存在与 SHA-256；macOS 默认使用 **GIF 文件引用**（`public.file-url`，实测 X 网页版 / iMessage / 微信 / QQ 均可识别动图），亦可一键切换原始 GIF 字节（`com.compuserve.gif`）；iOS 支持原生 `UIPasteboard` 原始字节写入与系统分享面板；颜文字走独立纯文本通道全平台 100% 兼容。
+  - 每次复制前校验本地文件存在与 SHA-256；macOS 默认使用 **GIF 文件引用**（`public.file-url`，实测 X 网页版 / iMessage / 微信 / QQ 均可识别动图），亦可一键切换原始 GIF 字节（`com.compuserve.gif`）；iOS 支持原生 `UIPasteboard` 原始字节写入与系统分享面板；Android 支持原生 `FileProvider` `image/gif` `ClipData` URI 剪贴板、`ACTION_SEND` 系统分享与 SAF 无损导出；颜文字走独立纯文本通道全平台 100% 兼容。
 - **Supabase 安全云同步 + 覆盖更新免重登**
   - 账户级本地与云端隔离、私有 Storage 桶 + RLS、冲突可视化对比解决；保留内部 Bundle ID（`com.memesync.memesync`）与 Keychain + 沙盒双层凭证持久化，升级免重登。
   - 内置 **Muse 命令行只写导入接口**（`POST /functions/v1/ingest-item`），只存 Token 哈希、限流 30 次/分钟、不可读/删已有库，随时可吊销。
@@ -85,7 +86,7 @@ lib/
     settings/          # 外观主题、默认复制方式、存储统计、备份恢复、自检入口
     sync/              # 增量云同步引擎与冲突解决对话窗
     clipboard_poc/     # 剪贴板 SHA-256 诊断自检台
-ios/ macos/ windows/   # 原生剪贴板、iOS 26 UIGlassEffect、相册与拖拽桥接（无 android/）
+android/ ios/ macos/ windows/  # 四端原生剪贴板、系统分享、iOS 26 UIGlassEffect、相册与拖拽桥接
 supabase/              # 数据库迁移 SQL、ingest-item Edge Function、维护清理脚本
 docs/                  # 部署文档、Muse 接口文档、剪贴板兼容矩阵与宣传素材
 tool/                  # 样本生成脚本与 iOS 无签名 .ipa 打包脚本
@@ -134,4 +135,16 @@ flutter test
 flutter test integration_test/clipboard_roundtrip_test.dart -d windows
 flutter build windows --release
 # 输出目录：build\windows\x64\runner\Release\ovolite.exe
+```
+
+### 5. Android 构建 Release APK
+
+需先安装 OpenJDK 17/21 与 Android SDK（API 35/36、build-tools 36.0.0、NDK 28.2）：
+
+```bash
+flutter pub get
+flutter analyze
+flutter test
+flutter build apk --release
+# 输出产物：build/app/outputs/flutter-apk/app-release.apk
 ```

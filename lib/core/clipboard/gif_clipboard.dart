@@ -352,7 +352,9 @@ class GifClipboard {
         mode: ClipboardActionMode.iosSystemShare,
         bytesProcessed: preflight.inspection!.byteSize,
         sha256Hex: preflight.inspection!.sha256Hex,
-        successNotice: '已调起 iOS 系统分享面板传递原始 GIF 文件。',
+        successNotice: Platform.isAndroid
+            ? '已调起 Android 系统分享面板传递原始 GIF 文件。'
+            : '已调起 iOS 系统分享面板传递原始 GIF 文件。',
       );
     } on PlatformException catch (e) {
       return ClipboardOperationResult(
@@ -365,6 +367,70 @@ class GifClipboard {
       return const ClipboardOperationResult(
         ok: false,
         mode: ClipboardActionMode.iosSystemShare,
+        errorCode: 'missing_plugin',
+        errorMessage: '当前平台未注册 com.memesync/clipboard 原生桥接。',
+      );
+    }
+  }
+
+  /// Android SAF export path: opens `ACTION_CREATE_DOCUMENT` (`image/gif`)
+  /// and writes the verified unmodified GIF bytes to the user-chosen location.
+  Future<ClipboardOperationResult> saveGifFileAndroid({
+    required String sourcePath,
+    required String suggestedName,
+    String? expectedSha256,
+  }) async {
+    final preflight = await _validateFilePreflight(
+      filePath: sourcePath,
+      expectedSha256: expectedSha256,
+      mode: ClipboardActionMode.fileReference,
+    );
+    if (preflight.failure != null) {
+      return preflight.failure!;
+    }
+
+    try {
+      final raw = await _channel.invokeMapMethod<String, dynamic>(
+        'saveGifFile',
+        <String, dynamic>{
+          'sourcePath': sourcePath,
+          'suggestedName': suggestedName,
+        },
+      );
+      if (raw == null) {
+        return const ClipboardOperationResult(
+          ok: false,
+          mode: ClipboardActionMode.fileReference,
+          errorCode: 'null_response',
+          errorMessage: '导出原图返回空响应。',
+        );
+      }
+      if (raw['cancelled'] == true) {
+        return const ClipboardOperationResult(
+          ok: false,
+          mode: ClipboardActionMode.fileReference,
+          errorCode: 'cancelled',
+          errorMessage: '已取消导出。',
+        );
+      }
+      return _parseWriteResponse(
+        raw: raw,
+        mode: ClipboardActionMode.fileReference,
+        bytesProcessed: preflight.inspection!.byteSize,
+        sha256Hex: preflight.inspection!.sha256Hex,
+        successNotice: '原图已导出并校验 SHA-256 一致：$suggestedName',
+      );
+    } on PlatformException catch (e) {
+      return ClipboardOperationResult(
+        ok: false,
+        mode: ClipboardActionMode.fileReference,
+        errorCode: e.code,
+        errorMessage: e.message ?? '导出原始 GIF 失败。',
+      );
+    } on MissingPluginException {
+      return const ClipboardOperationResult(
+        ok: false,
+        mode: ClipboardActionMode.fileReference,
         errorCode: 'missing_plugin',
         errorMessage: '当前平台未注册 com.memesync/clipboard 原生桥接。',
       );
