@@ -49,7 +49,7 @@ const List<AiVisionPreset> kAiVisionPresets = <AiVisionPreset>[
   AiVisionPreset(
     name: 'Gemini (OpenAI 兼容)',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
-    model: 'gemini-2.5-flash-lite',
+    model: 'gemini-3.5-flash-lite',
   ),
   AiVisionPreset(
     name: '硅基流动 Qwen-VL',
@@ -84,7 +84,7 @@ class AiClassifySettings {
     this.museBridgeEnabled = true,
     this.primaryProvider = AiClassifyProviderKind.appVisionApi,
     this.baseUrl = 'https://generativelanguage.googleapis.com/v1beta/openai',
-    this.model = 'gemini-2.5-flash-lite',
+    this.model = 'gemini-3.5-flash-lite',
     this.apiKey = '',
     this.allowNewCategories = false,
     this.onlyUnclassified = true,
@@ -212,7 +212,7 @@ class AiClassifySettings {
           : 'https://generativelanguage.googleapis.com/v1beta/openai',
       model: raw['model']?.toString().trim().isNotEmpty == true
           ? raw['model'].toString().trim()
-          : 'gemini-2.5-flash-lite',
+          : 'gemini-3.5-flash-lite',
       apiKey: apiKey,
       allowNewCategories: raw['allow_new_categories'] == true,
       onlyUnclassified: raw['only_unclassified'] != false,

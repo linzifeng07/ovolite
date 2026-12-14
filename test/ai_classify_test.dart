@@ -189,5 +189,26 @@ void main() {
       expect(normalized, catKaomoji);
       expect(normalized.runes.toList(), [0x208C, 0x1CD0, 0x2981, 0x058A, 0x2981, 0x208C, 0x1CD0]);
     });
+
+    test('extracts readable error message from Gemini array-wrapped HTTP 404 payload', () async {
+      final mockHttp = MockClient((req) async {
+        return http.Response(
+          '[{"error":{"code":404,"message":"This model models/gemini-2.5-flash-lite is no longer available. Use gemini-3.5-flash-lite."}}]',
+          404,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      });
+      final client = VisionClassifierClient(httpClient: mockHttp);
+      final res = await client.testConnection(
+        const AiClassifySettings(
+          baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+          model: 'gemini-2.5-flash-lite',
+          apiKey: 'AQ.mock-key',
+        ),
+      );
+      expect(res.ok, isFalse);
+      expect(res.message, contains('HTTP 404'));
+      expect(res.message, contains('gemini-3.5-flash-lite'));
+    });
   });
 }

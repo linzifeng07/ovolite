@@ -346,7 +346,26 @@ class VisionClassifierClient {
   }
 
   static String _shortErrorBody(String body) {
+    try {
+      final decoded = jsonDecode(body);
+      final target = decoded is List && decoded.isNotEmpty ? decoded.first : decoded;
+      if (target is Map) {
+        final err = target['error'];
+        if (err is Map && err['message'] != null) {
+          final msg = err['message'].toString().trim().replaceAll(RegExp(r'\s+'), ' ');
+          if (msg.isNotEmpty) {
+            return msg.length <= 260 ? msg : '${msg.substring(0, 260)}...';
+          }
+        }
+        if (target['message'] != null) {
+          final msg = target['message'].toString().trim().replaceAll(RegExp(r'\s+'), ' ');
+          if (msg.isNotEmpty) {
+            return msg.length <= 260 ? msg : '${msg.substring(0, 260)}...';
+          }
+        }
+      }
+    } catch (_) {}
     final clean = body.trim().replaceAll(RegExp(r'\s+'), ' ');
-    return clean.length <= 160 ? clean : '${clean.substring(0, 160)}...';
+    return clean.length <= 220 ? clean : '${clean.substring(0, 220)}...';
   }
 }

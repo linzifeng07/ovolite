@@ -277,7 +277,7 @@ class _AiClassifyPanelState extends ConsumerState<AiClassifyPanel> {
                   controller: _modelCtrl,
                   decoration: const InputDecoration(
                     labelText: '视觉模型名（Model）',
-                    hintText: 'gemini-2.5-flash-lite / gpt-4o-mini / qwen-vl-plus',
+                    hintText: 'gemini-3.5-flash-lite / gpt-4o-mini / qwen-vl-plus',
                     isDense: true,
                   ),
                 ),
