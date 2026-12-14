@@ -277,9 +277,33 @@ class MemeSyncTheme {
       chipTheme: ChipThemeData(
         backgroundColor: p.pillInactiveBg,
         selectedColor: p.accentEnd,
-        labelStyle: TextStyle(color: p.textPrimary, fontSize: 12.5),
-        secondaryLabelStyle: TextStyle(color: p.onAccent, fontSize: 12.5),
-        side: BorderSide(color: p.border),
+        color: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return p.accentEnd;
+          return p.pillInactiveBg;
+        }),
+        checkmarkColor: p.onAccent,
+        labelStyle: TextStyle(
+          color: WidgetStateColor.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) return p.onAccent;
+            if (states.contains(WidgetState.disabled)) {
+              return p.textSecondary.withValues(alpha: 0.5);
+            }
+            return p.textPrimary;
+          }),
+          fontSize: 12.5,
+          fontWeight: FontWeight.w500,
+        ),
+        secondaryLabelStyle: TextStyle(
+          color: p.onAccent,
+          fontSize: 12.5,
+          fontWeight: FontWeight.w600,
+        ),
+        side: WidgetStateBorderSide.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return BorderSide(color: p.accentEnd);
+          }
+          return BorderSide(color: p.border);
+        }),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
       ),
       dialogTheme: DialogThemeData(

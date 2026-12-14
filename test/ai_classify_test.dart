@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:memesync/app/theme.dart';
 import 'package:memesync/core/models/meme_item.dart';
 import 'package:memesync/features/ai_classify/ai_classify_config.dart';
 import 'package:memesync/features/ai_classify/vision_classifier_client.dart';
@@ -261,5 +263,55 @@ void main() {
       expect(seenPayloads.last.containsKey('reasoning_effort'), isFalse);
       expect(seenPayloads.last['max_tokens'], 2048);
     });
+  });
+
+  group('MemeSyncTheme Chip contrast in Light and Dark modes', () {
+    for (final entry in <String, (ThemeData, MemeSyncPalette)>{
+      'light': (MemeSyncTheme.light(), MemeSyncPalette.light),
+      'dark': (MemeSyncTheme.dark(), MemeSyncPalette.dark),
+    }.entries) {
+      testWidgets(
+        'selected FilterChip & ChoiceChip render readable onAccent label in ${entry.key} mode',
+        (tester) async {
+          final (theme, palette) = entry.value;
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: theme,
+              home: Scaffold(
+                body: Wrap(
+                  children: [
+                    FilterChip(
+                      label: const Text('已选中筛选'),
+                      selected: true,
+                      onSelected: (_) {},
+                    ),
+                    FilterChip(
+                      label: const Text('未选中筛选'),
+                      selected: false,
+                      onSelected: (_) {},
+                    ),
+                    ChoiceChip(
+                      label: const Text('已选中标签'),
+                      selected: true,
+                      onSelected: (_) {},
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+
+          Color resolvedLabelColor(String text) {
+            final textElement = tester.element(find.text(text));
+            return DefaultTextStyle.of(textElement).style.color!;
+          }
+
+          expect(resolvedLabelColor('已选中筛选'), palette.onAccent);
+          expect(resolvedLabelColor('未选中筛选'), palette.textPrimary);
+          expect(resolvedLabelColor('已选中标签'), palette.onAccent);
+          expect(theme.chipTheme.checkmarkColor, palette.onAccent);
+        },
+      );
+    }
   });
 }
