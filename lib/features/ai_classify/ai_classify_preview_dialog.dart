@@ -259,8 +259,8 @@ class _AiBatchReviewDialogState extends ConsumerState<_AiBatchReviewDialog> {
           Expanded(
             child: Text(
               _running
-                  ? '方案 B · AI 正在识别分类（$_completed / $total）'
-                  : 'AI 分类整理建议预览（已选 $selectedCount 项）',
+                  ? 'AI 正在识别分类（$_completed/$total）'
+                  : 'AI 分类预览（已选 $selectedCount 项）',
               style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
             ),
           ),

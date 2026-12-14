@@ -93,6 +93,47 @@ class VisionClassifierClient {
     return headers;
   }
 
+  bool _isGoogleGeminiEndpoint(String baseUrl) {
+    final host = Uri.tryParse(baseUrl.trim())?.host.toLowerCase() ?? '';
+    return host.contains('generativelanguage.googleapis.com') ||
+        host.contains('aiplatform.googleapis.com');
+  }
+
+  Future<http.Response> _postChatWithCompatFallback({
+    required AiClassifySettings settings,
+    required Map<String, dynamic> baseBody,
+    required bool preferJsonObject,
+    required Duration timeout,
+  }) async {
+    final uri = _chatCompletionsUri(settings.baseUrl);
+    final headers = _headers(settings);
+    final enhanced = Map<String, dynamic>.from(baseBody);
+    var hasExtras = false;
+
+    if (preferJsonObject) {
+      enhanced['response_format'] = const <String, dynamic>{'type': 'json_object'};
+      hasExtras = true;
+    }
+    if (_isGoogleGeminiEndpoint(settings.baseUrl)) {
+      enhanced['reasoning_effort'] = 'low';
+      hasExtras = true;
+    }
+
+    final resp = await _http
+        .post(uri, headers: headers, body: jsonEncode(enhanced))
+        .timeout(timeout);
+
+    // Some third-party relays or local models reject `response_format` or
+    // `reasoning_effort` with HTTP 400. Automatically retry with the clean
+    // baseline OpenAI payload so compatibility is never broken.
+    if (resp.statusCode == 400 && hasExtras) {
+      return _http
+          .post(uri, headers: headers, body: jsonEncode(baseBody))
+          .timeout(timeout);
+    }
+    return resp;
+  }
+
   Future<({bool ok, String message})> testConnection(
     AiClassifySettings settings,
   ) async {
@@ -101,23 +142,22 @@ class VisionClassifierClient {
     }
 
     try {
-      final resp = await _http
-          .post(
-            _chatCompletionsUri(settings.baseUrl),
-            headers: _headers(settings),
-            body: jsonEncode({
-              'model': settings.model.trim(),
-              'max_tokens': 32,
-              'temperature': 0,
-              'messages': [
-                {
-                  'role': 'user',
-                  'content': '请只回复 JSON：{"ok":true}',
-                },
-              ],
-            }),
-          )
-          .timeout(const Duration(seconds: 20));
+      final resp = await _postChatWithCompatFallback(
+        settings: settings,
+        preferJsonObject: false,
+        timeout: const Duration(seconds: 25),
+        baseBody: {
+          'model': settings.model.trim(),
+          'max_tokens': 512,
+          'temperature': 0,
+          'messages': [
+            {
+              'role': 'user',
+              'content': '请只回复 JSON：{"ok":true}',
+            },
+          ],
+        },
+      );
 
       if (resp.statusCode >= 200 && resp.statusCode < 300) {
         return (ok: true, message: '连接成功（HTTP ${resp.statusCode}），模型 ${settings.model.trim()} 可用。');
@@ -204,18 +244,19 @@ class VisionClassifierClient {
     }
 
     try {
-      final resp = await _http
-          .post(
-            _chatCompletionsUri(settings.baseUrl),
-            headers: _headers(settings),
-            body: jsonEncode({
-              'model': settings.model.trim(),
-              'temperature': 0.2,
-              'max_tokens': 256,
-              'messages': messages,
-            }),
-          )
-          .timeout(const Duration(seconds: 45));
+      final resp = await _postChatWithCompatFallback(
+        settings: settings,
+        preferJsonObject: true,
+        timeout: const Duration(seconds: 60),
+        baseBody: {
+          'model': settings.model.trim(),
+          'temperature': 0.2,
+          // Keep generous budget so thinking/reasoning models (e.g. Gemini 3.5 Flash)
+          // never exhaust max_tokens during internal reasoning and truncate JSON.
+          'max_tokens': 2048,
+          'messages': messages,
+        },
+      );
 
       if (resp.statusCode < 200 || resp.statusCode >= 300) {
         return AiClassifySuggestion(
@@ -230,14 +271,16 @@ class VisionClassifierClient {
 
       final decoded = jsonDecode(utf8.decode(resp.bodyBytes));
       final content = _extractAssistantText(decoded);
+      final finishReason = _extractFinishReason(decoded);
       final parsed = parseModelJsonPayload(content);
       if (parsed == null) {
+        final reasonNote = finishReason == 'length' ? '（输出被长度上限截断）' : '';
         return AiClassifySuggestion(
           meme: meme,
           suggestedTitle: meme.title,
           suggestedCategory: meme.category,
           suggestedTags: meme.tags,
-          errorMessage: '模型返回无法解析为 JSON：$content',
+          errorMessage: '模型返回无法解析为 JSON$reasonNote：$content',
           selected: false,
         );
       }
@@ -291,6 +334,16 @@ class VisionClassifierClient {
         selected: false,
       );
     }
+  }
+
+  static String _extractFinishReason(dynamic decoded) {
+    if (decoded is Map<String, dynamic>) {
+      final choices = decoded['choices'];
+      if (choices is List && choices.isNotEmpty && choices.first is Map) {
+        return (choices.first as Map)['finish_reason']?.toString() ?? '';
+      }
+    }
+    return '';
   }
 
   static String _extractAssistantText(dynamic decoded) {

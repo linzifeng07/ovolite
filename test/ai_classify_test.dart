@@ -210,5 +210,56 @@ void main() {
       expect(res.message, contains('HTTP 404'));
       expect(res.message, contains('gemini-3.5-flash-lite'));
     });
+
+    test('uses json_object + reasoning_effort=low + 2048 max_tokens for Gemini and falls back on HTTP 400', () async {
+      final seenPayloads = <Map<String, dynamic>>[];
+      final mockHttp = MockClient((req) async {
+        final body = jsonDecode(req.body) as Map<String, dynamic>;
+        seenPayloads.add(body);
+        if (seenPayloads.length == 1) {
+          // Simulate a strict relay rejecting response_format / reasoning_effort
+          return http.Response('{"error":{"message":"unknown param"}}', 400);
+        }
+        return http.Response.bytes(
+          utf8.encode(
+            jsonEncode({
+              'choices': [
+                {
+                  'finish_reason': 'stop',
+                  'message': {
+                    'content': '{"title":"委屈小猫","category":"猫猫","tags":["猫猫","委屈"]}',
+                  },
+                },
+              ],
+            }),
+          ),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      });
+
+      final client = VisionClassifierClient(httpClient: mockHttp);
+      final res = await client.classifyMeme(
+        meme: _sampleGif(title: 'IMG_1001', category: '', tags: const []),
+        existingCategories: const ['猫猫', '日常'],
+        settings: const AiClassifySettings(
+          baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+          model: 'gemini-3.5-flash',
+          apiKey: 'AQ.mock-key',
+        ),
+        imagePngBytes: Uint8List.fromList([1, 2, 3]),
+      );
+
+      expect(res.hasError, isFalse);
+      expect(res.suggestedCategory, '猫猫');
+      expect(seenPayloads.length, 2);
+      expect(seenPayloads.first['max_tokens'], 2048);
+      expect(seenPayloads.first['reasoning_effort'], 'low');
+      expect((seenPayloads.first['response_format'] as Map)['type'], 'json_object');
+      // Fallback retry stripped extra params while keeping generous max_tokens
+      expect(seenPayloads.last.containsKey('response_format'), isFalse);
+      expect(seenPayloads.last.containsKey('reasoning_effort'), isFalse);
+      expect(seenPayloads.last['max_tokens'], 2048);
+    });
   });
 }
