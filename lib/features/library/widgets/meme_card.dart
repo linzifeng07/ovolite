@@ -387,7 +387,7 @@ class _MemeCardState extends State<MemeCard> {
                     textAlign: TextAlign.center,
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
+                    style: KaomojiTypography.style(
                       color: p.textPrimary,
                       fontSize: 20,
                       fontWeight: FontWeight.w600,

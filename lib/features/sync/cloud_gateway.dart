@@ -432,6 +432,16 @@ class SupabaseCloudGateway implements CloudSyncGateway {
 
   @override
   Future<List<IngestTokenInfo>> listIngestTokens() async {
+    try {
+      final raw = await client.rpc<dynamic>('rpc_list_ingest_tokens');
+      if (raw is List) {
+        return raw
+            .map((e) => IngestTokenInfo.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList(growable: false);
+      }
+    } catch (_) {
+      // Fallback for projects running the initial schema before migration 202612140001.
+    }
     final rows = await client
         .from('ingest_tokens')
         .select('id, label, created_at, last_used_at, revoked_at')
@@ -460,6 +470,61 @@ class SupabaseCloudGateway implements CloudSyncGateway {
     await client.rpc<Map<String, dynamic>>(
       'rpc_revoke_ingest_token',
       params: {'p_token_id': tokenId},
+    );
+  }
+
+  Future<List<IngestTokenInfo>> listOrganizeTokens() async {
+    final raw = await client.rpc<dynamic>('rpc_list_organize_tokens');
+    if (raw is! List) return const [];
+    return raw
+        .map((e) => IngestTokenInfo.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList(growable: false);
+  }
+
+  Future<CreatedIngestToken> createOrganizeToken(String label) async {
+    final raw = await client.rpc<Map<String, dynamic>>(
+      'rpc_create_organize_token',
+      params: {'p_label': label},
+    );
+    return CreatedIngestToken(
+      id: raw['id'].toString(),
+      label: raw['label']?.toString() ?? label,
+      plaintextToken: raw['token'].toString(),
+      createdAt: DateTime.parse(raw['created_at'].toString()).toUtc(),
+    );
+  }
+
+  Future<void> revokeOrganizeToken(String tokenId) async {
+    await client.rpc<Map<String, dynamic>>(
+      'rpc_revoke_organize_token',
+      params: {'p_token_id': tokenId},
+    );
+  }
+
+  Future<({bool organizeApiEnabled, bool allowNewCategories, String priorityPrimary})?>
+      getAiOrganizeSettings() async {
+    final raw = await client.rpc<Map<String, dynamic>>(
+      'rpc_get_ai_organize_settings',
+    );
+    return (
+      organizeApiEnabled: raw['organize_api_enabled'] != false,
+      allowNewCategories: raw['allow_new_categories'] == true,
+      priorityPrimary: raw['priority_primary']?.toString() ?? 'app_api',
+    );
+  }
+
+  Future<void> setAiOrganizeSettings({
+    required bool organizeApiEnabled,
+    required bool allowNewCategories,
+    required String priorityPrimary,
+  }) async {
+    await client.rpc<Map<String, dynamic>>(
+      'rpc_set_ai_organize_settings',
+      params: {
+        'p_organize_api_enabled': organizeApiEnabled,
+        'p_allow_new_categories': allowNewCategories,
+        'p_priority_primary': priorityPrimary,
+      },
     );
   }
 

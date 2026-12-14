@@ -173,6 +173,49 @@ class MemeSyncPalette extends ThemeExtension<MemeSyncPalette> {
   }
 }
 
+/// Dedicated typography helper for Kaomoji rendering across macOS, iOS,
+/// Windows, and Android.
+///
+/// Uses the bundled `OvoliteKaomoji` Noto-merged font (covering Vedic combining
+/// marks like `U+1CD0`, Subscripts `U+208C`, Math Symbols-B `U+2981`, Armenian
+/// `U+058A`, Canadian Aboriginal Syllabics, Yi Radicals, Balinese, Tai Le, etc.)
+/// so complex Kaomoji like `₌᳐⦁֊⦁₌᳐` shape as a single intact cluster with zero
+/// tofu boxes or split dotted circles on every platform.
+class KaomojiTypography {
+  const KaomojiTypography._();
+
+  static const String family = 'OvoliteKaomoji';
+
+  static const List<String> fallbackFamilies = <String>[
+    'PingFang SC',
+    'Hiragino Sans',
+    'Apple Symbols',
+    'Tamil Sangam MN',
+    'Mshtakan',
+    'Segoe UI Symbol',
+    'Cambria Math',
+    'Noto Sans CJK SC',
+    'Apple Color Emoji',
+    'Segoe UI Emoji',
+  ];
+
+  static TextStyle style({
+    required Color color,
+    double fontSize = 20,
+    FontWeight fontWeight = FontWeight.w600,
+    double height = 1.3,
+  }) {
+    return TextStyle(
+      fontFamily: family,
+      fontFamilyFallback: fallbackFamilies,
+      color: color,
+      fontSize: fontSize,
+      fontWeight: fontWeight,
+      height: height,
+    );
+  }
+}
+
 class MemeSyncTheme {
   const MemeSyncTheme._();
 

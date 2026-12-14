@@ -7,6 +7,7 @@ import '../../app/providers.dart';
 import '../../app/theme.dart';
 import '../../core/models/meme_item.dart';
 import '../../core/storage/account_storage.dart';
+import '../ai_classify/ai_classify_panel.dart';
 import '../auth/cloud_sync_card.dart';
 import '../clipboard_poc/clipboard_poc_page.dart';
 import '../library/library_actions.dart';
@@ -118,6 +119,10 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
 
         // Cloud Sync, Supabase Account & Muse CLI Write-Only Token
         const CloudSyncPanel(),
+        const SizedBox(height: 14),
+
+        // AI Auto-Classification Center (Scheme B + Scheme A with Priority & Switches)
+        const AiClassifyPanel(),
         const SizedBox(height: 14),
 
         // Desktop default copy mode

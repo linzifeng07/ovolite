@@ -214,7 +214,7 @@ class _MemeDetailContentState extends State<_MemeDetailContent> {
                         child: SelectableText(
                           m.textContent ?? '',
                           textAlign: TextAlign.center,
-                          style: TextStyle(
+                          style: KaomojiTypography.style(
                             fontSize: 26,
                             fontWeight: FontWeight.w600,
                             color: p.textPrimary,
@@ -467,6 +467,11 @@ class _AddKaomojiDialogState extends State<_AddKaomojiDialog> {
               TextField(
                 controller: _textCtrl,
                 autofocus: true,
+                style: KaomojiTypography.style(
+                  color: MemeSyncPalette.of(context).textPrimary,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w500,
+                ),
                 maxLength: MemeConstraints.maxKaomojiLength,
                 maxLines: 3,
                 minLines: 1,

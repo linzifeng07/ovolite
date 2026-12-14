@@ -24,6 +24,11 @@ class SupabaseConfig {
     return '$base/functions/v1/ingest-item';
   }
 
+  String get organizeEndpointUrl {
+    final base = url.trim().replaceAll(RegExp(r'/+$'), '');
+    return '$base/functions/v1/organize-items';
+  }
+
   /// Validates URL & key format and blocks `service_role` / `sb_secret_` keys.
   String? validate() {
     final trimmedUrl = url.trim();

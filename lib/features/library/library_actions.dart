@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -10,12 +11,14 @@ import '../../app/providers.dart';
 import '../../app/theme.dart';
 import '../../core/models/meme_item.dart';
 import '../../core/storage/drag_drop_importer.dart';
+import '../ai_classify/ai_classify_controller.dart';
 import '../auth/cloud_auth_controller.dart';
 import '../sync/conflict_dialog.dart';
 import '../sync/sync_engine.dart';
 import 'library_service.dart';
 import 'widgets/dialogs.dart';
 import 'widgets/liquid_glass.dart';
+import 'widgets/liquid_toast.dart';
 
 /// Shared UI action handlers used across both desktop and mobile layouts.
 class LibraryActions {
@@ -28,13 +31,12 @@ class LibraryActions {
     SnackBarAction? action,
   }) {
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: isError ? Colors.red.shade700 : null,
-        action: action,
-      ),
+    LiquidToast.show(
+      context,
+      message: message,
+      isError: isError,
+      actionLabel: action?.label,
+      onAction: action?.onPressed,
     );
   }
 
@@ -59,6 +61,13 @@ class LibraryActions {
 
     final service = ref.read(libraryServiceProvider);
     final report = await service.importGifByteBatch(batch, category: category);
+    if (report.imported.isNotEmpty) {
+      unawaited(
+        ref
+            .read(aiClassifyProvider.notifier)
+            .maybeAutoClassifyImported(report.imported),
+      );
+    }
     if (!context.mounted) return;
 
     if (report.hasAnyWarningOrFailure) {
@@ -127,6 +136,11 @@ class LibraryActions {
       }
     }
 
+    if (imported.isNotEmpty) {
+      unawaited(
+        ref.read(aiClassifyProvider.notifier).maybeAutoClassifyImported(imported),
+      );
+    }
     if (!context.mounted) return;
     final report = BatchImportReport(
       imported: imported,
@@ -161,6 +175,13 @@ class LibraryActions {
   }) async {
     final service = ref.read(libraryServiceProvider);
     final report = await service.importFromIosPhotos(category: category);
+    if (report != null && report.imported.isNotEmpty) {
+      unawaited(
+        ref
+            .read(aiClassifyProvider.notifier)
+            .maybeAutoClassifyImported(report.imported),
+      );
+    }
     if (report == null || !context.mounted) return;
 
     if (report.hasAnyWarningOrFailure) {
@@ -262,7 +283,7 @@ class LibraryActions {
     );
     if (!context.mounted) return;
     if (res.ok) {
-      showSnack(context, res.notice ?? '已复制到剪贴板。');
+      showSnack(context, '成功复制');
     } else {
       showSnack(context, '复制失败：${res.errorMessage}', isError: true);
     }
@@ -324,7 +345,7 @@ class LibraryActions {
     if (!context.mounted) return;
     showSnack(
       context,
-      res.ok ? (res.notice ?? '已复制 GIF 原始字节。') : '复制失败：${res.errorMessage}',
+      res.ok ? '成功复制' : '复制失败：${res.errorMessage}',
       isError: !res.ok,
     );
   }
@@ -339,7 +360,7 @@ class LibraryActions {
     if (!context.mounted) return;
     showSnack(
       context,
-      res.ok ? (res.notice ?? '已复制 GIF 文件引用。') : '复制文件失败：${res.errorMessage}',
+      res.ok ? '成功复制' : '复制文件失败：${res.errorMessage}',
       isError: !res.ok,
     );
   }
@@ -596,7 +617,13 @@ class LibraryActions {
                     meme.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontFamilyFallback: [
+                        KaomojiTypography.family,
+                        ...KaomojiTypography.fallbackFamilies,
+                      ],
+                    ),
                   ),
                   subtitle: Text(
                     meme.isGif
@@ -604,6 +631,12 @@ class LibraryActions {
                         : '颜文字 · ${meme.textContent ?? ""}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontFamilyFallback: [
+                        KaomojiTypography.family,
+                        ...KaomojiTypography.fallbackFamilies,
+                      ],
+                    ),
                   ),
                 ),
                 Padding(

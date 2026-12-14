@@ -498,7 +498,7 @@ class _PreviewMediaBody extends StatelessWidget {
               child: Text(
                 meme.textContent ?? '',
                 textAlign: TextAlign.center,
-                style: TextStyle(
+                style: KaomojiTypography.style(
                   fontSize: 30,
                   fontWeight: FontWeight.w700,
                   color: p.textPrimary,

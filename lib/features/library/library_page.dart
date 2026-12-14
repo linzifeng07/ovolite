@@ -9,6 +9,7 @@ import '../../app/providers.dart';
 import '../../app/theme.dart';
 import '../../core/models/meme_item.dart';
 import '../../core/storage/drag_drop_importer.dart';
+import '../ai_classify/ai_classify_preview_dialog.dart';
 import '../auth/cloud_auth_controller.dart';
 import '../settings/settings_view.dart';
 import 'library_actions.dart';
@@ -669,6 +670,29 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
                   size: 17,
                 ),
               ],
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+
+        Tooltip(
+          message: 'AI 自动分类整理（按方案 B / A 优先级）',
+          child: InkWell(
+            borderRadius: BorderRadius.circular(13),
+            onTap: () => triggerAiClassificationFlow(context, ref),
+            child: Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: p.inputFill.withValues(alpha: 0.72),
+                borderRadius: BorderRadius.circular(13),
+                border: Border.all(color: p.border.withValues(alpha: 0.75)),
+              ),
+              child: Icon(
+                Icons.auto_awesome_rounded,
+                size: 19,
+                color: p.textSecondary,
+              ),
             ),
           ),
         ),
@@ -1348,6 +1372,18 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
                     height: 1,
                     color: p.border.withValues(alpha: 0.55),
                   ),
+                ),
+                ListTile(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  leading: const Icon(Icons.auto_fix_high_rounded),
+                  title: const Text('AI 自动分类与打标'),
+                  subtitle: const Text('按方案 B / A 优先级一键识别未分类表情包'),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    triggerAiClassificationFlow(context, ref);
+                  },
                 ),
                 ListTile(
                   shape: RoundedRectangleBorder(
