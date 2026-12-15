@@ -16,6 +16,7 @@ import '../features/library/widgets/brand_logo.dart';
 
 const String _kPrefTheme = 'app_theme_mode';
 const String _kPrefDesktopCopyMode = 'desktop_copy_mode';
+const String _kPrefDesktopHoverPreview = 'desktop_hover_preview_enabled';
 const String _kPrefCustomCategories = 'custom_categories_json';
 
 const List<String> kDefaultStarterCategories = ['猫猫', '动漫', '搞笑', '日常'];
@@ -27,6 +28,7 @@ class AppEnvironment {
     required this.libraryService,
     required this.initialTheme,
     required this.initialDesktopCopyMode,
+    this.initialDesktopHoverPreview = true,
     required this.initialCategories,
   });
 
@@ -35,6 +37,7 @@ class AppEnvironment {
   final LibraryService libraryService;
   final AppThemePreference initialTheme;
   final DesktopCopyMode initialDesktopCopyMode;
+  final bool initialDesktopHoverPreview;
   final List<String> initialCategories;
 }
 
@@ -90,6 +93,7 @@ final appEnvironmentProvider = FutureProvider<AppEnvironment>((ref) async {
 
   final themeRaw = await db.getPreference(_kPrefTheme);
   final copyModeRaw = await db.getPreference(_kPrefDesktopCopyMode);
+  final hoverPreviewRaw = await db.getPreference(_kPrefDesktopHoverPreview);
   final catsRaw = await db.getPreference(_kPrefCustomCategories);
 
   List<String> categories = kDefaultStarterCategories;
@@ -115,6 +119,7 @@ final appEnvironmentProvider = FutureProvider<AppEnvironment>((ref) async {
       copyModeRaw,
       fallback: defaultDesktopCopyMode,
     ),
+    initialDesktopHoverPreview: hoverPreviewRaw != 'false',
     initialCategories: categories,
   );
 });
@@ -197,6 +202,30 @@ class DesktopCopyModeNotifier extends Notifier<DesktopCopyMode> {
 final desktopCopyModeProvider =
     NotifierProvider<DesktopCopyModeNotifier, DesktopCopyMode>(
   DesktopCopyModeNotifier.new,
+);
+
+class DesktopHoverPreviewNotifier extends Notifier<bool> {
+  @override
+  bool build() {
+    final envAsync = ref.watch(appEnvironmentProvider);
+    return envAsync.asData?.value.initialDesktopHoverPreview ?? true;
+  }
+
+  Future<void> setEnabled(bool enabled) async {
+    state = enabled;
+    final env = ref.read(appEnvironmentProvider).asData?.value;
+    if (env != null) {
+      await env.db.setPreference(
+        _kPrefDesktopHoverPreview,
+        enabled ? 'true' : 'false',
+      );
+    }
+  }
+}
+
+final desktopHoverPreviewProvider =
+    NotifierProvider<DesktopHoverPreviewNotifier, bool>(
+  DesktopHoverPreviewNotifier.new,
 );
 
 class LibraryUiState {

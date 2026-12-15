@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme.dart';
 import '../../../core/models/meme_item.dart';
+import 'desktop_hover_preview.dart';
 import 'liquid_glass.dart';
 import 'mobile_gif_preview.dart';
 
@@ -25,6 +26,7 @@ class MemeCard extends StatefulWidget {
     required this.onToggleFavorite,
     required this.onOpenDetail,
     this.holdPreviewController,
+    this.desktopHoverPreviewController,
     this.onPreviewOpenMenu,
   });
 
@@ -37,6 +39,7 @@ class MemeCard extends StatefulWidget {
   final VoidCallback onToggleFavorite;
   final VoidCallback onOpenDetail;
   final MobileHoldPreviewController? holdPreviewController;
+  final DesktopHoverPreviewController? desktopHoverPreviewController;
   final void Function(MemeRecord meme)? onPreviewOpenMenu;
 
   @override
@@ -60,13 +63,34 @@ class _MemeCardState extends State<MemeCard> {
         oldWidget.meme.id != widget.meme.id) {
       oldWidget.holdPreviewController?.unregisterTarget(oldWidget.meme.id);
     }
+    if (oldWidget.desktopHoverPreviewController !=
+            widget.desktopHoverPreviewController ||
+        oldWidget.meme.id != widget.meme.id) {
+      oldWidget.desktopHoverPreviewController?.onCardExit(oldWidget.meme.id);
+    } else if (_hovered) {
+      widget.desktopHoverPreviewController?.syncUpdatedItem(
+        meme: widget.meme,
+        thumbFile: widget.thumbFile,
+        originalFile: widget.originalFile,
+        anchorGlobalRect: _resolveGlobalRect(),
+      );
+    }
     _registerPreviewTarget();
   }
 
   @override
   void dispose() {
     widget.holdPreviewController?.unregisterTarget(widget.meme.id);
+    widget.desktopHoverPreviewController?.onCardExit(widget.meme.id);
     super.dispose();
+  }
+
+  Rect? _resolveGlobalRect() {
+    if (!mounted) return null;
+    final obj = context.findRenderObject();
+    if (obj is! RenderBox || !obj.hasSize) return null;
+    final topLeft = obj.localToGlobal(Offset.zero);
+    return topLeft & obj.size;
   }
 
   void _registerPreviewTarget() {
@@ -224,7 +248,10 @@ class _MemeCardState extends State<MemeCard> {
                         tooltip: '详情与更多',
                         icon: Icons.more_horiz_rounded,
                         iconColor: Colors.white,
-                        onTap: widget.onOpenDetail,
+                        onTap: () {
+                          widget.desktopHoverPreviewController?.dismiss();
+                          widget.onOpenDetail();
+                        },
                       ),
                     ],
                   ),
@@ -308,16 +335,42 @@ class _MemeCardState extends State<MemeCard> {
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
-      onEnter: isDesktop ? (_) => setState(() => _hovered = true) : null,
-      onExit: isDesktop ? (_) => setState(() => _hovered = false) : null,
+      onEnter: isDesktop
+          ? (_) {
+              setState(() => _hovered = true);
+              final rect = _resolveGlobalRect();
+              if (rect != null) {
+                widget.desktopHoverPreviewController?.onCardEnter(
+                  meme: widget.meme,
+                  thumbFile: widget.thumbFile,
+                  originalFile: widget.originalFile,
+                  anchorGlobalRect: rect,
+                );
+              }
+            }
+          : null,
+      onExit: isDesktop
+          ? (_) {
+              setState(() => _hovered = false);
+              widget.desktopHoverPreviewController?.onCardExit(widget.meme.id);
+            }
+          : null,
       child: GestureDetector(
         onTap: widget.onTap,
-        onTapDown: (_) => setState(() => _pressed = true),
+        onTapDown: (_) {
+          widget.desktopHoverPreviewController?.dismiss();
+          setState(() => _pressed = true);
+        },
         onTapUp: (_) => setState(() => _pressed = false),
         onTapCancel: () => setState(() => _pressed = false),
-        onLongPress: () => widget.onSecondaryAction(null),
-        onSecondaryTapUp: (details) =>
-            widget.onSecondaryAction(details.globalPosition),
+        onLongPress: () {
+          widget.desktopHoverPreviewController?.dismiss();
+          widget.onSecondaryAction(null);
+        },
+        onSecondaryTapUp: (details) {
+          widget.desktopHoverPreviewController?.dismiss();
+          widget.onSecondaryAction(details.globalPosition);
+        },
         child: visual,
       ),
     );

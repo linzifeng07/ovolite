@@ -60,6 +60,7 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
     final p = MemeSyncPalette.of(context);
     final themePref = ref.watch(themePreferenceProvider);
     final copyMode = ref.watch(desktopCopyModeProvider);
+    final hoverPreviewEnabled = ref.watch(desktopHoverPreviewProvider);
     final counts = ref.watch(libraryCountsProvider);
     final isDesktop = Platform.isMacOS || Platform.isWindows;
 
@@ -125,8 +126,28 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
         const AiClassifyPanel(),
         const SizedBox(height: 14),
 
-        // Desktop default copy mode
+        // Desktop hover auto-enlarge preview & default copy mode
         if (isDesktop) ...[
+          _SectionCard(
+            title: '鼠标悬停自动放大预览',
+            subtitle: '悬停卡片约 0.28 秒后在侧边弹出原比例液态玻璃大预览（不裁切字幕、不挡单击复制，划过相邻卡片免等待连看）',
+            child: SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                hoverPreviewEnabled ? '已开启（支持 GIF 动图与颜文字）' : '已关闭（仅在原卡片格内播动图）',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                  color: p.textPrimary,
+                ),
+              ),
+              value: hoverPreviewEnabled,
+              onChanged: (value) {
+                ref.read(desktopHoverPreviewProvider.notifier).setEnabled(value);
+              },
+            ),
+          ),
+          const SizedBox(height: 14),
           _SectionCard(
             title: '桌面端单击卡片默认复制方式',
             subtitle: '右键菜单仍可随时单独切换；绝不把静态首帧或文件路径冒充为原始 GIF 字节',

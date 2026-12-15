@@ -14,6 +14,7 @@ import '../auth/cloud_auth_controller.dart';
 import '../settings/settings_view.dart';
 import 'library_actions.dart';
 import 'widgets/brand_logo.dart';
+import 'widgets/desktop_hover_preview.dart';
 import 'widgets/dialogs.dart';
 import 'widgets/liquid_glass.dart';
 import 'widgets/meme_card.dart';
@@ -30,6 +31,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
     with WidgetsBindingObserver {
   final TextEditingController _searchCtrl = TextEditingController();
   late final MobileHoldPreviewController _mobilePreviewCtrl;
+  late final DesktopHoverPreviewController _desktopHoverPreviewCtrl;
   StreamSubscription<bool>? _dragHoverSub;
   StreamSubscription<DragDropPayload>? _dropSub;
   bool _isDraggingFiles = false;
@@ -37,20 +39,27 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
   @override
   void initState() {
     super.initState();
+    Future<void> ensureLocalOriginal(MemeRecord meme) async {
+      final engine = ref.read(cloudAuthProvider.notifier).activeEngine;
+      if (engine == null) return;
+      try {
+        await engine.downloadAndVerifyOriginal(meme);
+      } catch (_) {
+        // Silent failure during quick preview; full error shows on explicit copy.
+      }
+    }
+
     _mobilePreviewCtrl = MobileHoldPreviewController(
-      onEnsureLocalOriginal: (meme) async {
-        final engine = ref.read(cloudAuthProvider.notifier).activeEngine;
-        if (engine == null) return;
-        try {
-          await engine.downloadAndVerifyOriginal(meme);
-        } catch (_) {
-          // Silent failure during quick preview; full error shows on explicit copy.
-        }
-      },
+      onEnsureLocalOriginal: ensureLocalOriginal,
     );
+    _desktopHoverPreviewCtrl = DesktopHoverPreviewController(
+      onEnsureLocalOriginal: ensureLocalOriginal,
+    );
+    HardwareKeyboard.instance.addHandler(_handleHardwareKey);
     WidgetsBinding.instance.addObserver(this);
     DragDropImporter.instance.attach();
     _dragHoverSub = DragDropImporter.instance.draggingStream.listen((active) {
+      if (active) _desktopHoverPreviewCtrl.dismiss();
       if (mounted && _isDraggingFiles != active) {
         setState(() => _isDraggingFiles = active);
       }
@@ -72,16 +81,31 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
     });
   }
 
+  bool _handleHardwareKey(KeyEvent event) {
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.escape &&
+        _desktopHoverPreviewCtrl.isVisible) {
+      _desktopHoverPreviewCtrl.dismiss();
+    }
+    return false;
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       DragDropImporter.instance.attach();
       ref.read(cloudAuthProvider.notifier).triggerSync();
+    } else if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      _desktopHoverPreviewCtrl.dismiss();
     }
   }
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleHardwareKey);
+    _desktopHoverPreviewCtrl.dispose();
     _mobilePreviewCtrl.dispose();
     _dragHoverSub?.cancel();
     _dropSub?.cancel();
@@ -106,22 +130,59 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
           ),
         ),
       ),
-      data: (_) => LayoutBuilder(
-        builder: (context, constraints) {
-          final isDesktopLayout = constraints.maxWidth >= 760;
-          final shell = isDesktopLayout
-              ? _buildDesktopShell(context, constraints.maxWidth)
-              : _buildMobileShell(context);
+      data: (_) {
+        ref.listen<bool>(desktopHoverPreviewProvider, (_, next) {
+          _desktopHoverPreviewCtrl.setEnabled(next);
+        });
+        ref.listen<LibraryUiState>(libraryUiProvider, (prev, next) {
+          if (prev?.showSettingsDesktop != next.showSettingsDesktop ||
+              prev?.section != next.section ||
+              prev?.selectedCategory != next.selectedCategory ||
+              prev?.selectedTag != next.selectedTag ||
+              prev?.searchQuery != next.searchQuery) {
+            _desktopHoverPreviewCtrl.dismiss();
+          }
+        });
+        final hoverPreviewEnabled = ref.watch(desktopHoverPreviewProvider);
+        if (_desktopHoverPreviewCtrl.enabled != hoverPreviewEnabled) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) {
+              _desktopHoverPreviewCtrl.setEnabled(hoverPreviewEnabled);
+            }
+          });
+        }
 
-          return Stack(
-            fit: StackFit.expand,
-            children: [
-              shell,
-              if (_isDraggingFiles) _buildDragDropOverlay(context),
-            ],
-          );
-        },
-      ),
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final isDesktopLayout = constraints.maxWidth >= 760;
+            final showSettingsDesktop = ref.watch(
+              libraryUiProvider.select((s) => s.showSettingsDesktop),
+            );
+            if ((!isDesktopLayout || showSettingsDesktop) &&
+                _desktopHoverPreviewCtrl.isVisible) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) _desktopHoverPreviewCtrl.dismiss();
+              });
+            }
+
+            final shell = isDesktopLayout
+                ? _buildDesktopShell(context, constraints.maxWidth)
+                : _buildMobileShell(context);
+
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                shell,
+                if (isDesktopLayout && !showSettingsDesktop)
+                  DesktopHoverPreviewOverlay(
+                    controller: _desktopHoverPreviewCtrl,
+                  ),
+                if (_isDraggingFiles) _buildDragDropOverlay(context),
+              ],
+            );
+          },
+        );
+      },
     );
   }
 
@@ -233,17 +294,28 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
                                     isMobile: false,
                                   ),
                                 )
-                              : _buildMemeGrid(
-                                  context,
-                                  items: items,
-                                  crossAxisCount: crossAxisCount,
-                                  spacing: ui.compactGrid ? 10 : 14,
-                                  borderRadius: ui.compactGrid ? 13 : 18,
-                                  padding: EdgeInsets.fromLTRB(
-                                    22,
-                                    gridTopPadding,
-                                    22,
-                                    28,
+                              : NotificationListener<ScrollNotification>(
+                                  onNotification: (notification) {
+                                    if (notification is ScrollStartNotification ||
+                                        notification is ScrollUpdateNotification) {
+                                      _desktopHoverPreviewCtrl.dismiss();
+                                    }
+                                    return false;
+                                  },
+                                  child: _buildMemeGrid(
+                                    context,
+                                    items: items,
+                                    crossAxisCount: crossAxisCount,
+                                    spacing: ui.compactGrid ? 10 : 14,
+                                    borderRadius: ui.compactGrid ? 13 : 18,
+                                    padding: EdgeInsets.fromLTRB(
+                                      22,
+                                      gridTopPadding,
+                                      22,
+                                      28,
+                                    ),
+                                    desktopHoverPreviewController:
+                                        _desktopHoverPreviewCtrl,
                                   ),
                                 ),
                         ),
@@ -1415,6 +1487,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
     required double borderRadius,
     required EdgeInsets padding,
     MobileHoldPreviewController? holdPreviewController,
+    DesktopHoverPreviewController? desktopHoverPreviewController,
   }) {
     final service = ref.read(libraryServiceProvider);
 
@@ -1436,6 +1509,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
           originalFile: service.resolveOriginalFile(meme),
           borderRadius: borderRadius,
           holdPreviewController: holdPreviewController,
+          desktopHoverPreviewController: desktopHoverPreviewController,
           onPreviewOpenMenu: (targetMeme) =>
               LibraryActions.showItemContextMenu(context, ref, targetMeme, null),
           onTap: () {
