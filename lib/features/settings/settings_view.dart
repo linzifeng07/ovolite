@@ -61,6 +61,7 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
     final themePref = ref.watch(themePreferenceProvider);
     final copyMode = ref.watch(desktopCopyModeProvider);
     final hoverPreviewEnabled = ref.watch(desktopHoverPreviewProvider);
+    final autostartState = ref.watch(windowsAutostartProvider);
     final counts = ref.watch(libraryCountsProvider);
     final isDesktop = Platform.isMacOS || Platform.isWindows;
 
@@ -128,6 +129,114 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
 
         // Desktop hover auto-enlarge preview & default copy mode
         if (isDesktop) ...[
+          if (Platform.isWindows) ...[
+            _SectionCard(
+              title: '开机自动启动',
+              subtitle: '登录 Windows 时静默最小化启动，不遮挡桌面，可随时从任务栏或系统托盘小猫咪图标唤出',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      autostartState.loading
+                          ? '正在读取系统启动项状态...'
+                          : autostartState.status.enabled
+                              ? '已开启（开机静默最小化启动）'
+                              : '已关闭',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                    value: autostartState.status.enabled,
+                    onChanged: (autostartState.loading || autostartState.busy)
+                        ? null
+                        : (value) async {
+                            final res = await ref
+                                .read(windowsAutostartProvider.notifier)
+                                .setEnabled(value);
+                            if (!context.mounted) return;
+                            if (res.ok) {
+                              LibraryActions.showSnack(
+                                context,
+                                value
+                                    ? '已开启开机自动启动（开机时将静默最小化至任务栏/托盘）。'
+                                    : '已关闭 Windows 开机自动启动。',
+                              );
+                            } else {
+                              LibraryActions.showSnack(
+                                context,
+                                '设置开机自启动失败：${res.errorMessage ?? res.errorCode}',
+                                isError: true,
+                              );
+                            }
+                          },
+                  ),
+                  if (autostartState.status.needsPathSync) ...[
+                    const SizedBox(height: 6),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.amber.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: Colors.amber.withValues(alpha: 0.45),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '检测到便携目录位置已变动，系统启动项仍指向旧路径。',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: p.textPrimary,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          OutlinedButton(
+                            onPressed: autostartState.busy
+                                ? null
+                                : () async {
+                                    final res = await ref
+                                        .read(windowsAutostartProvider.notifier)
+                                        .syncCurrentPath();
+                                    if (!context.mounted) return;
+                                    LibraryActions.showSnack(
+                                      context,
+                                      res.ok
+                                          ? '已将开机自启动路径更新为当前程序位置。'
+                                          : '更新路径失败：${res.errorMessage ?? res.errorCode}',
+                                      isError: !res.ok,
+                                    );
+                                  },
+                            child: const Text('更新路径'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  if (autostartState.status.enabled &&
+                      autostartState.status.registeredCommand.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      '启动命令：${autostartState.status.registeredCommand}',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontFamily: 'monospace',
+                        color: p.textSecondary,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+          ],
           _SectionCard(
             title: '鼠标悬停自动放大预览',
             subtitle: '悬停卡片约 0.28 秒后在侧边弹出原比例液态玻璃大预览（不裁切字幕、不挡单击复制，划过相邻卡片免等待连看）',

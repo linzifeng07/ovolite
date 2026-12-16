@@ -8,6 +8,7 @@ import '../core/clipboard/gif_clipboard.dart';
 import '../core/database/app_database.dart';
 import '../core/gif/gif_thumbnailer.dart';
 import '../core/models/meme_item.dart';
+import '../core/platform/windows_autostart.dart';
 import '../core/storage/account_storage.dart';
 import '../core/storage/backup_service.dart';
 import '../core/storage/ios_photos_picker.dart';
@@ -253,6 +254,90 @@ class DesktopHoverPreviewNotifier extends Notifier<bool> {
 final desktopHoverPreviewProvider =
     NotifierProvider<DesktopHoverPreviewNotifier, bool>(
   DesktopHoverPreviewNotifier.new,
+);
+
+final windowsAutostartServiceProvider = Provider<WindowsAutostartService>(
+  (ref) => WindowsAutostartService(),
+);
+
+class WindowsAutostartState {
+  const WindowsAutostartState({
+    this.loading = false,
+    this.busy = false,
+    this.status = const WindowsAutostartStatus.unsupported(),
+  });
+
+  final bool loading;
+  final bool busy;
+  final WindowsAutostartStatus status;
+
+  WindowsAutostartState copyWith({
+    bool? loading,
+    bool? busy,
+    WindowsAutostartStatus? status,
+  }) {
+    return WindowsAutostartState(
+      loading: loading ?? this.loading,
+      busy: busy ?? this.busy,
+      status: status ?? this.status,
+    );
+  }
+}
+
+class WindowsAutostartNotifier extends Notifier<WindowsAutostartState> {
+  @override
+  WindowsAutostartState build() {
+    final service = ref.watch(windowsAutostartServiceProvider);
+    if (!service.isSupported) {
+      return const WindowsAutostartState();
+    }
+    Future<void>.microtask(_loadInitial);
+    return const WindowsAutostartState(loading: true);
+  }
+
+  Future<void> _loadInitial() async {
+    final service = ref.read(windowsAutostartServiceProvider);
+    final status = await service.getStatus();
+    if (!ref.mounted) return;
+    state = state.copyWith(loading: false, status: status);
+  }
+
+  Future<void> refresh() async {
+    final service = ref.read(windowsAutostartServiceProvider);
+    if (!service.isSupported) return;
+    final status = await service.getStatus();
+    if (!ref.mounted) return;
+    state = state.copyWith(loading: false, status: status);
+  }
+
+  Future<WindowsAutostartStatus> setEnabled(bool enabled) async {
+    final service = ref.read(windowsAutostartServiceProvider);
+    if (!service.isSupported) {
+      return const WindowsAutostartStatus.unsupported();
+    }
+    state = state.copyWith(busy: true);
+    final result = await service.setEnabled(enabled);
+    if (!ref.mounted) return result;
+    state = state.copyWith(loading: false, busy: false, status: result);
+    return result;
+  }
+
+  Future<WindowsAutostartStatus> syncCurrentPath() async {
+    final service = ref.read(windowsAutostartServiceProvider);
+    if (!service.isSupported) {
+      return const WindowsAutostartStatus.unsupported();
+    }
+    state = state.copyWith(busy: true);
+    final result = await service.syncPathIfEnabled();
+    if (!ref.mounted) return result;
+    state = state.copyWith(loading: false, busy: false, status: result);
+    return result;
+  }
+}
+
+final windowsAutostartProvider =
+    NotifierProvider<WindowsAutostartNotifier, WindowsAutostartState>(
+  WindowsAutostartNotifier.new,
 );
 
 class LibraryUiState {
