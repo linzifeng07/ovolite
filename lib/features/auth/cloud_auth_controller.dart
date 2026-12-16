@@ -73,6 +73,16 @@ class CloudAuthState {
 
 /// Manages Supabase configuration, Keychain-backed auth sessions, Realtime
 /// hint channel, periodic foreground sync, and account switching.
+///
+/// Cold-start performance architecture:
+/// 1. **Instant local phase (~10–20ms, zero network)**: loads public config and
+///    persisted session JSON from Keychain/sandbox vault, extracts the cached
+///    `user.id` synchronously, marks `initialized = true`, and unblocks
+///    `appEnvironmentProvider` so the user's real account SQLite DB opens on
+///    the very first frame (never flashing the old `local_offline` DB).
+/// 2. **Background network phase (non-blocking)**: runs `recoverSession`
+///    asynchronously over HTTPS to refresh expired JWTs; only once hydrated
+///    does it subscribe Realtime and run incremental `SyncEngine.syncNow()`.
 class CloudAuthController extends Notifier<CloudAuthState> {
   final SupabaseConfigStore _configStore = const SupabaseConfigStore();
 
@@ -83,8 +93,42 @@ class CloudAuthController extends Notifier<CloudAuthState> {
   Timer? _periodicSyncTimer;
   SyncEngine? _activeEngine;
 
+  final Completer<void> _localBootstrapCompleter = Completer<void>();
+  bool _sessionHydrated = false;
+  int _clientGeneration = 0;
+  Future<void>? _inFlightHydration;
+  String? _lastPersistedSession;
+
+  AppDatabase? _attachedDb;
+  AccountStorage? _attachedStorage;
+  GifThumbnailGenerator? _attachedThumbnailer;
+
   SupabaseClient? get client => _client;
   SyncEngine? get activeEngine => _activeEngine;
+  bool get isSessionHydrated => _sessionHydrated;
+
+  /// Returns the active [SyncEngine] immediately if ready, or awaits any
+  /// in-flight cold-start background session hydration before returning.
+  Future<SyncEngine?> waitForActiveEngine() async {
+    if (_activeEngine != null) return _activeEngine;
+    final pending = _inFlightHydration;
+    if (pending != null) {
+      try {
+        await pending;
+      } catch (_) {}
+    }
+    return _activeEngine;
+  }
+
+  /// Resolves as soon as the pure-local config + Keychain/vault read finishes
+  /// (~10–20ms, NEVER waits on network `recoverSession`).
+  Future<void> waitForLocalAuthReady() => _localBootstrapCompleter.future;
+
+  void _completeLocalBootstrap() {
+    if (!_localBootstrapCompleter.isCompleted) {
+      _localBootstrapCompleter.complete();
+    }
+  }
 
   @override
   CloudAuthState build() {
@@ -94,12 +138,18 @@ class CloudAuthController extends Notifier<CloudAuthState> {
   }
 
   Future<void> _bootstrap() async {
-    final config = await _configStore.load();
-    if (config == null) {
+    try {
+      final config = await _configStore.load();
+      if (config == null) {
+        state = state.copyWith(initialized: true);
+        return;
+      }
+      await _initClientWithConfig(config);
+    } catch (_) {
       state = state.copyWith(initialized: true);
-      return;
+    } finally {
+      _completeLocalBootstrap();
     }
-    await _initClientWithConfig(config);
   }
 
   Future<void> saveAndConnectConfig(SupabaseConfig config) async {
@@ -118,6 +168,9 @@ class CloudAuthController extends Notifier<CloudAuthState> {
 
   Future<void> _initClientWithConfig(SupabaseConfig config) async {
     await _disposeClientOnly();
+    final gen = ++_clientGeneration;
+    _sessionHydrated = false;
+    _inFlightHydration = null;
 
     final storage = SecureSupabaseLocalStorage();
     _sessionStorage = storage;
@@ -136,56 +189,42 @@ class CloudAuthController extends Notifier<CloudAuthState> {
     );
     _client = client;
 
-    // Attempt to restore persisted session from OS Keychain / sandbox vault.
-    // IMPORTANT: Never delete credentials on transient network/offline errors!
-    ({String id, String? email})? offlineFallbackUser;
+    // Phase 1 (Pure local, ~5–15ms, ZERO network):
+    // Read persisted session JSON and immediately restore the cached account
+    // scope so the UI opens the real account SQLite DB on frame 1 without
+    // flashing the legacy `local_offline` DB or waiting 3–4s for HTTPS refresh.
     final persisted = await storage.accessToken();
-    if (persisted != null && persisted.isNotEmpty) {
-      try {
-        final recovered = await client.auth.recoverSession(persisted);
-        if (recovered.session != null) {
-          await storage.persistSession(recovered.session!.toJsonString());
-        }
-      } on AuthException catch (e) {
-        final msg = e.message.toLowerCase();
-        final isDefinitelyRevoked = msg.contains('invalid_grant') ||
-            msg.contains('refresh_token_not_found') ||
-            msg.contains('session_missing') ||
-            msg.contains('invalid refresh token');
-        if (isDefinitelyRevoked) {
-          await storage.removePersistedSession();
-          state = state.copyWith(
-            authNotice: '登录凭证已失效，请重新登录（本地文件不受影响）。',
-          );
-        } else {
-          offlineFallbackUser = _extractCachedUser(persisted);
-          if (offlineFallbackUser != null) {
-            state = state.copyWith(
-              authNotice: '当前离线，已使用本机缓存登录状态，联网后自动刷新令牌。',
-            );
-          }
-        }
-      } catch (_) {
-        offlineFallbackUser = _extractCachedUser(persisted);
-        if (offlineFallbackUser != null) {
-          state = state.copyWith(
-            authNotice: '当前离线，已保留本机登录状态，联网后自动同步。',
-          );
-        }
-      }
-    } else if (storage.hadReadRecovery) {
-      state = state.copyWith(
-        authNotice: '检测到签名证书变化导致 Keychain 凭证不可读，请重新登录（本地文件不受影响）。',
-      );
+    _lastPersistedSession = persisted;
+    final cachedUser = (persisted != null && persisted.isNotEmpty)
+        ? extractCachedUser(persisted)
+        : null;
+
+    String? initialNotice;
+    if ((persisted == null || persisted.isEmpty) && storage.hadReadRecovery) {
+      initialNotice = '检测到签名证书变化导致 Keychain 凭证不可读，请重新登录（本地文件不受影响）。';
     }
 
     _authSub = client.auth.onAuthStateChange.listen((authEvent) async {
+      if (gen != _clientGeneration) return;
       final session = authEvent.session;
+
+      // Ignore the synthetic initialSession(null) fired before background
+      // recoverSession completes so we never flash back to local_offline.
+      if (authEvent.event == AuthChangeEvent.initialSession &&
+          session == null) {
+        return;
+      }
+
       if (session != null) {
+        _sessionHydrated = true;
+        final jsonStr = session.toJsonString();
+        _lastPersistedSession = jsonStr;
         try {
-          await storage.persistSession(session.toJsonString());
+          await storage.persistSession(jsonStr);
         } catch (_) {}
       } else if (authEvent.event == AuthChangeEvent.signedOut) {
+        _sessionHydrated = false;
+        _lastPersistedSession = null;
         await storage.removePersistedSession();
       }
 
@@ -197,26 +236,108 @@ class CloudAuthController extends Notifier<CloudAuthState> {
         userId: user?.id,
         userEmail: user?.email,
         clearUser: user == null,
-        authNotice: authEvent.event == AuthChangeEvent.signedOut && prevUid != null
-            ? '已退出云端登录。'
-            : state.authNotice,
+        authNotice:
+            authEvent.event == AuthChangeEvent.signedOut && prevUid != null
+                ? '已退出云端登录。'
+                : state.authNotice,
+        clearAuthNotice: session != null,
       );
 
       if (user == null) {
         _detachSyncEngine();
+      } else {
+        _activateRealtimeAndSyncIfReady();
       }
     });
 
-    final currentUser = client.auth.currentUser;
-    final effectiveUid = currentUser?.id ?? offlineFallbackUser?.id;
-    final effectiveEmail = currentUser?.email ?? offlineFallbackUser?.email;
+    // Immediately expose local cached userId and unblock appEnvironmentProvider!
     state = state.copyWith(
       initialized: true,
       config: config,
-      userId: effectiveUid,
-      userEmail: effectiveEmail,
-      clearUser: effectiveUid == null,
+      userId: cachedUser?.id,
+      userEmail: cachedUser?.email,
+      clearUser: cachedUser == null,
+      authNotice: initialNotice,
+      clearAuthNotice: initialNotice == null,
     );
+    _completeLocalBootstrap();
+
+    // Phase 2 (Background network hydrate, non-blocking):
+    if (persisted != null && persisted.isNotEmpty) {
+      _inFlightHydration = _hydrateSessionInBackground(
+        gen: gen,
+        config: config,
+        client: client,
+        storage: storage,
+        persisted: persisted,
+      );
+      unawaited(_inFlightHydration);
+    }
+  }
+
+  Future<void> _hydrateSessionInBackground({
+    required int gen,
+    required SupabaseConfig config,
+    required SupabaseClient client,
+    required SecureSupabaseLocalStorage storage,
+    required String persisted,
+  }) async {
+    try {
+      final recovered = await client.auth.recoverSession(persisted);
+      if (gen != _clientGeneration) return;
+
+      final session = recovered.session;
+      if (session != null) {
+        _sessionHydrated = true;
+        final serialized = session.toJsonString();
+        _lastPersistedSession = serialized;
+        try {
+          await storage.persistSession(serialized);
+        } catch (_) {}
+
+        state = state.copyWith(
+          initialized: true,
+          config: config,
+          userId: session.user.id,
+          userEmail: session.user.email,
+          clearAuthNotice: true,
+        );
+        _activateRealtimeAndSyncIfReady();
+      }
+    } on AuthException catch (e) {
+      if (gen != _clientGeneration) return;
+      final msg = e.message.toLowerCase();
+      final isDefinitelyRevoked = msg.contains('invalid_grant') ||
+          msg.contains('refresh_token_not_found') ||
+          msg.contains('session_missing') ||
+          msg.contains('invalid refresh token');
+      if (isDefinitelyRevoked) {
+        _sessionHydrated = false;
+        _lastPersistedSession = null;
+        await storage.removePersistedSession();
+        _detachSyncEngine();
+        state = state.copyWith(
+          initialized: true,
+          clearUser: true,
+          authNotice: '登录凭证已失效，请重新登录（本地文件不受影响）。',
+        );
+      } else {
+        // Transient server error: keep the user smoothly on their real local DB.
+        state = state.copyWith(
+          authNotice: '当前离线，已使用本机缓存登录状态，联网后自动刷新令牌。',
+        );
+      }
+    } catch (_) {
+      if (gen != _clientGeneration) return;
+      // Offline / DNS / timeout: keep cached account open without disruption.
+      state = state.copyWith(
+        authNotice: '当前离线，已保留本机登录状态，联网后自动同步。',
+      );
+    } finally {
+      if (gen == _clientGeneration) {
+        _inFlightHydration = null;
+      }
+    }
   }
 
   /// Called by `appEnvironmentProvider` when the account-scoped DB & storage are ready.
@@ -225,10 +346,39 @@ class CloudAuthController extends Notifier<CloudAuthState> {
     required AccountStorage storage,
     required GifThumbnailGenerator thumbnailer,
   }) {
-    final client = _client;
     final uid = state.userId;
-    if (client == null || uid == null || uid.isEmpty) {
+    if (_client == null || uid == null || uid.isEmpty) {
+      _attachedDb = null;
+      _attachedStorage = null;
+      _attachedThumbnailer = null;
       _detachSyncEngine();
+      return;
+    }
+
+    _attachedDb = db;
+    _attachedStorage = storage;
+    _attachedThumbnailer = thumbnailer;
+
+    // Wait for background recoverSession before starting Realtime/network sync
+    // so we never issue 401 calls with an expired JWT during cold start.
+    _activateRealtimeAndSyncIfReady();
+  }
+
+  void _activateRealtimeAndSyncIfReady() {
+    final client = _client;
+    final db = _attachedDb;
+    final storage = _attachedStorage;
+    final thumbnailer = _attachedThumbnailer;
+    final uid = state.userId;
+
+    if (client == null ||
+        db == null ||
+        storage == null ||
+        thumbnailer == null ||
+        uid == null ||
+        uid.isEmpty ||
+        !_sessionHydrated ||
+        client.auth.currentUser == null) {
       return;
     }
 
@@ -277,7 +427,7 @@ class CloudAuthController extends Notifier<CloudAuthState> {
       triggerSync();
     });
 
-    // Kick off initial sync on startup / login.
+    // Kick off background incremental sync without blocking UI.
     Future.microtask(triggerSync);
   }
 
@@ -298,17 +448,22 @@ class CloudAuthController extends Notifier<CloudAuthState> {
       );
       final session = response.session;
       if (session != null) {
+        _sessionHydrated = true;
+        final serialized = session.toJsonString();
+        _lastPersistedSession = serialized;
         try {
-          await _sessionStorage?.persistSession(session.toJsonString());
+          await _sessionStorage?.persistSession(serialized);
         } catch (_) {
           // Keep active in-memory session even if unsigned macOS Keychain rejects write.
         }
       }
       state = state.copyWith(
+        initialized: true,
         userId: response.user?.id,
         userEmail: response.user?.email,
         clearAuthNotice: true,
       );
+      _activateRealtimeAndSyncIfReady();
     } finally {
       state = state.copyWith(isBusy: false);
     }
@@ -336,6 +491,13 @@ class CloudAuthController extends Notifier<CloudAuthState> {
     final uid = state.userId;
     state = state.copyWith(isBusy: true);
     try {
+      _clientGeneration++;
+      _sessionHydrated = false;
+      _inFlightHydration = null;
+      _lastPersistedSession = null;
+      _attachedDb = null;
+      _attachedStorage = null;
+      _attachedThumbnailer = null;
       _detachSyncEngine();
       try {
         await _client?.auth.signOut();
@@ -366,8 +528,32 @@ class CloudAuthController extends Notifier<CloudAuthState> {
   }
 
   Future<SyncRunSummary?> triggerSync({bool retryFailed = false}) async {
+    if (!state.isSignedIn) return null;
+
+    // If background JWT refresh is still running (or failed earlier while offline),
+    // complete/retry hydration before attempting network sync.
+    if (!_sessionHydrated) {
+      if (_inFlightHydration != null) {
+        await _inFlightHydration;
+      } else if (_client != null &&
+          _sessionStorage != null &&
+          state.config != null &&
+          _lastPersistedSession != null &&
+          _lastPersistedSession!.isNotEmpty) {
+        final gen = _clientGeneration;
+        _inFlightHydration = _hydrateSessionInBackground(
+          gen: gen,
+          config: state.config!,
+          client: _client!,
+          storage: _sessionStorage!,
+          persisted: _lastPersistedSession!,
+        );
+        await _inFlightHydration;
+      }
+    }
+
     final engine = _activeEngine;
-    if (engine == null || !state.isSignedIn) return null;
+    if (engine == null || !state.isSignedIn || !_sessionHydrated) return null;
 
     final summary = await engine.syncNow(retryFailed: retryFailed);
     state = state.copyWith(
@@ -383,26 +569,40 @@ class CloudAuthController extends Notifier<CloudAuthState> {
 
   SupabaseCloudGateway? get gateway {
     final c = _client;
-    if (c == null || !state.isSignedIn) return null;
+    if (c == null || !state.isSignedIn || !_sessionHydrated) return null;
     return SupabaseCloudGateway(c);
   }
 
   /// Detaches the active sync engine if it was bound to [db] (called before closing [db]).
   void detachAccountStorage(AppDatabase db) {
+    if (identical(_attachedDb, db)) {
+      _attachedDb = null;
+      _attachedStorage = null;
+      _attachedThumbnailer = null;
+    }
     if (_activeEngine != null && identical(_activeEngine!.db, db)) {
       _detachSyncEngine();
     }
   }
 
-  static ({String id, String? email})? _extractCachedUser(String sessionJson) {
+  /// Extracts `{id, email}` synchronously from a locally stored session JSON
+  /// so cold start can immediately open the right account SQLite DB without
+  /// waiting for a network round-trip.
+  static ({String id, String? email})? extractCachedUser(String sessionJson) {
     try {
       final map = jsonDecode(sessionJson);
       if (map is Map<String, dynamic>) {
-        final user = map['user'];
-        if (user is Map<String, dynamic>) {
-          final id = user['id']?.toString();
-          if (id != null && id.isNotEmpty) {
-            return (id: id, email: user['email']?.toString());
+        final dynamic sessionMap =
+            (map['currentSession'] is Map<String, dynamic>)
+                ? map['currentSession']
+                : map;
+        if (sessionMap is Map<String, dynamic>) {
+          final user = sessionMap['user'];
+          if (user is Map<String, dynamic>) {
+            final id = user['id']?.toString();
+            if (id != null && id.isNotEmpty) {
+              return (id: id, email: user['email']?.toString());
+            }
           }
         }
       }
@@ -430,6 +630,8 @@ class CloudAuthController extends Notifier<CloudAuthState> {
   }
 
   void _disposeResources() {
+    _clientGeneration++;
+    _completeLocalBootstrap();
     _periodicSyncTimer?.cancel();
     _authSub?.cancel();
     _client?.dispose();

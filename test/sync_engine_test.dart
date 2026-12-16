@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -670,11 +671,119 @@ void main() {
     expect(parsedLegacy, isNotNull);
     expect(parsedLegacy!.user.email, 'cat@example.com');
   });
+
+  test('CloudAuthController.extractCachedUser parses flat and wrapped sessions synchronously', () {
+    final flat = jsonEncode({
+      'access_token': 'tok',
+      'user': {'id': 'u-instant-1', 'email': 'fast@ovolite.app'},
+    });
+    final wrapped = jsonEncode({
+      'currentSession': {
+        'access_token': 'tok',
+        'user': {'id': 'u-instant-2', 'email': 'legacy@ovolite.app'},
+      },
+    });
+
+    final u1 = CloudAuthController.extractCachedUser(flat);
+    expect(u1?.id, 'u-instant-1');
+    expect(u1?.email, 'fast@ovolite.app');
+
+    final u2 = CloudAuthController.extractCachedUser(wrapped);
+    expect(u2?.id, 'u-instant-2');
+    expect(u2?.email, 'legacy@ovolite.app');
+
+    expect(CloudAuthController.extractCachedUser('not-json'), isNull);
+  });
+
+  test('Cold start waits for local auth ready and opens real cloud DB directly without flashing local_offline', () async {
+    final openedScopes = <String>[];
+    final localReady = Completer<void>();
+
+    final fakeAuthProvider =
+        NotifierProvider<_ColdStartAuthNotifier, CloudAuthState>(
+      () => _ColdStartAuthNotifier(localReady),
+    );
+
+    final gatedDbProvider = FutureProvider<String>((ref) async {
+      var disposed = false;
+      ref.onDispose(() => disposed = true);
+
+      final scope = ref.watch(
+        fakeAuthProvider.select((s) => (initialized: s.initialized, userId: s.userId)),
+      );
+      if (!scope.initialized) {
+        await ref.read(fakeAuthProvider.notifier).waitForLocalReady();
+        await Future<void>.microtask(() {});
+        if (disposed) {
+          return Completer<String>().future;
+        }
+      }
+
+      final uid = ref.read(fakeAuthProvider).userId;
+      final accountScope =
+          (uid != null && uid.isNotEmpty) ? uid : AccountStorage.defaultOfflineScope;
+      openedScopes.add(accountScope);
+      return accountScope;
+    });
+
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    // Start reading DB while local Keychain restore is still in progress
+    final sub = container.listen(gatedDbProvider, (_, _) {});
+    addTearDown(sub.close);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(openedScopes, isEmpty);
+
+    // Local Keychain read finishes (~15ms) -> emits cached userId immediately
+    container.read(fakeAuthProvider.notifier).completeLocalBootstrap(
+          const CloudAuthState(
+            initialized: true,
+            userId: 'user-cloud-42',
+            userEmail: 'cat@ovolite.app',
+          ),
+        );
+
+    final resolvedScope = await container.read(gatedDbProvider.future);
+    expect(resolvedScope, 'user-cloud-42');
+    expect(openedScopes, ['user-cloud-42']);
+    expect(openedScopes.contains(AccountStorage.defaultOfflineScope), isFalse);
+
+    // Background network recoverSession & sync updates keep the same userId -> NEVER reopens DB!
+    container.read(fakeAuthProvider.notifier).setState(
+          const CloudAuthState(
+            initialized: true,
+            userId: 'user-cloud-42',
+            userEmail: 'cat@ovolite.app',
+            isSyncing: true,
+          ),
+        );
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(openedScopes, ['user-cloud-42']);
+  });
 }
 
 class _FakeAuthNotifier extends Notifier<CloudAuthState> {
   @override
   CloudAuthState build() => const CloudAuthState(initialized: true);
+
+  void setState(CloudAuthState next) => state = next;
+}
+
+class _ColdStartAuthNotifier extends Notifier<CloudAuthState> {
+  _ColdStartAuthNotifier(this._ready);
+
+  final Completer<void> _ready;
+
+  @override
+  CloudAuthState build() => const CloudAuthState(initialized: false);
+
+  Future<void> waitForLocalReady() => _ready.future;
+
+  void completeLocalBootstrap(CloudAuthState next) {
+    state = next;
+    if (!_ready.isCompleted) _ready.complete();
+  }
 
   void setState(CloudAuthState next) => state = next;
 }

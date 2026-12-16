@@ -119,8 +119,9 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
     final envAsync = ref.watch(appEnvironmentProvider);
 
     return envAsync.when(
-      loading: () => const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
+      loading: () => Scaffold(
+        backgroundColor: MemeSyncPalette.of(context).canvas,
+        body: const SizedBox.shrink(),
       ),
       error: (err, _) => Scaffold(
         body: Center(

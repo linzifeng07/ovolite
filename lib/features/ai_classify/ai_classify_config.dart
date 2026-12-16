@@ -304,8 +304,10 @@ class AiClassifyConfigStore {
       } else {
         await vault.parent.create(recursive: true);
         await vault.writeAsString(trimmedKey, flush: true);
-        if (!Platform.isWindows) {
-          await Process.run('chmod', ['600', vault.path]);
+        if (Platform.isMacOS || Platform.isLinux) {
+          try {
+            await Process.run('chmod', ['600', vault.path]);
+          } catch (_) {}
         }
       }
     } catch (_) {}

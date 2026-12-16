@@ -94,6 +94,7 @@ class LibraryService {
     required this.iosPhotosPicker,
     this.accountUserId,
     this.syncEngineGetter,
+    this.syncEngineAsyncGetter,
     this.onMutationQueued,
   });
 
@@ -107,6 +108,7 @@ class LibraryService {
   final IosPhotosGifPicker iosPhotosPicker;
   final String? accountUserId;
   final SyncEngine? Function()? syncEngineGetter;
+  final Future<SyncEngine?> Function()? syncEngineAsyncGetter;
   final void Function()? onMutationQueued;
 
   bool get isCloudAccount => accountUserId != null && accountUserId!.isNotEmpty;
@@ -538,7 +540,8 @@ class LibraryService {
 
     var effective = meme;
     if (effective.needsDownload) {
-      final engine = syncEngineGetter?.call();
+      final engine = syncEngineGetter?.call() ??
+          await syncEngineAsyncGetter?.call();
       if (engine == null) {
         return const ClipboardOperationResult(
           ok: false,

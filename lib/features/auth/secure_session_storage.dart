@@ -140,8 +140,12 @@ class SecureSupabaseLocalStorage extends LocalStorage {
           '${backup.path}.tmp.${DateTime.now().microsecondsSinceEpoch}',
         );
         await tmp.writeAsString(normalized, flush: true);
-        if (!Platform.isWindows && !Platform.isAndroid) {
-          await Process.run('chmod', ['600', tmp.path]);
+        // iOS sandbox forbids spawning subprocesses (chmod throws ProcessException);
+        // the app container on iOS/Android is already strictly OS-isolated per app.
+        if (Platform.isMacOS || Platform.isLinux) {
+          try {
+            await Process.run('chmod', ['600', tmp.path]);
+          } catch (_) {}
         }
         if (await backup.exists()) {
           await backup.delete();

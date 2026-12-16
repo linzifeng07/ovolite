@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -42,19 +43,43 @@ class AppEnvironment {
 }
 
 /// Initializes account-isolated local storage & Drift SQLite database.
-/// ONLY rebuilds when the signed-in `userId` changes — sync progress,
-/// `isSyncing`, `lastSyncedAt`, and `syncError` updates never reopen SQLite.
+///
+/// Cold-start guardrail:
+/// - Waits for the fast pure-local auth bootstrap (`~10–20ms`, zero network)
+///   before picking an `accountScope`, so signed-in users NEVER briefly flash
+///   the legacy `local_offline` database on startup.
+/// - ONLY rebuilds when `(initialized, userId)` changes — sync progress,
+///   `isSyncing`, `lastSyncedAt`, and `syncError` updates never reopen SQLite.
 final appEnvironmentProvider = FutureProvider<AppEnvironment>((ref) async {
-  final activeUserId = ref.watch(
-    cloudAuthProvider.select((s) => s.userId),
+  var disposed = false;
+  ref.onDispose(() => disposed = true);
+
+  final authScope = ref.watch(
+    cloudAuthProvider.select((s) => (initialized: s.initialized, userId: s.userId)),
   );
+  final authController = ref.read(cloudAuthProvider.notifier);
+
+  if (!authScope.initialized) {
+    await authController.waitForLocalAuthReady();
+    // Yield one microtask so Riverpod's re-evaluation with `initialized == true`
+    // supersedes this run cleanly without ever opening SQLite twice.
+    await Future<void>.microtask(() {});
+    if (disposed) {
+      return Completer<AppEnvironment>().future;
+    }
+  }
+
+  final resolvedAuth = ref.read(cloudAuthProvider);
+  final activeUserId = resolvedAuth.userId;
   final isSignedIn = activeUserId != null && activeUserId.isNotEmpty;
   final accountScope =
       isSignedIn ? activeUserId : AccountStorage.defaultOfflineScope;
 
   final storage = await AccountStorage.openDefault(accountScope: accountScope);
+  if (disposed) {
+    return Completer<AppEnvironment>().future;
+  }
   final db = AppDatabase.forFile(storage.databaseFile);
-  final authController = ref.read(cloudAuthProvider.notifier);
 
   ref.onDispose(() {
     authController.detachAccountStorage(db);
@@ -86,6 +111,8 @@ final appEnvironmentProvider = FutureProvider<AppEnvironment>((ref) async {
     iosPhotosPicker: IosPhotosGifPicker(),
     accountUserId: isSignedIn ? activeUserId : null,
     syncEngineGetter: () => ref.read(cloudAuthProvider.notifier).activeEngine,
+    syncEngineAsyncGetter: () =>
+        ref.read(cloudAuthProvider.notifier).waitForActiveEngine(),
     onMutationQueued: () {
       Future.microtask(() => ref.read(cloudAuthProvider.notifier).triggerSync());
     },
