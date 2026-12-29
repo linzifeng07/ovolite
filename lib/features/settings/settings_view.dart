@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -8,6 +10,7 @@ import '../../app/theme.dart';
 import '../../core/models/meme_item.dart';
 import '../../core/storage/account_storage.dart';
 import '../ai_classify/ai_classify_panel.dart';
+import '../auth/cloud_auth_controller.dart';
 import '../auth/cloud_sync_card.dart';
 import '../clipboard_poc/clipboard_poc_page.dart';
 import '../library/library_actions.dart';
@@ -62,6 +65,7 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
     final copyMode = ref.watch(desktopCopyModeProvider);
     final hoverPreviewEnabled = ref.watch(desktopHoverPreviewProvider);
     final autostartState = ref.watch(windowsAutostartProvider);
+    final cloudAuth = ref.watch(cloudAuthProvider);
     final counts = ref.watch(libraryCountsProvider);
     final isDesktop = Platform.isMacOS || Platform.isWindows;
 
@@ -122,6 +126,56 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
         // Cloud Sync, Supabase Account & Muse CLI Write-Only Token
         const CloudSyncPanel(),
         const SizedBox(height: 14),
+
+        // iOS iMessage Sticker Extension quick setup (Zero App Group!)
+        if (Platform.isIOS) ...[
+          _SectionCard(
+            title: 'iMessage 贴纸扩展',
+            subtitle: '在「信息」App 点左下角 + → ovolite，支持动图撕贴气泡、无损原图直发与颜文字零乱码',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '零 App Group 方案（兼容全能签 1 年个人定制证书）：\n'
+                  '1. 点击下方复制 Supabase 公开配置（不含密码）\n'
+                  '2. 打开系统「信息」→ 点 + → 选 ovolite → 点「从剪贴板一键粘贴配置」并登录一次\n'
+                  '3. 之后贴纸本地缓存秒开，≤500KB 原字节贴气泡，大 GIF 可切「原图」无损发送',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.5,
+                    color: p.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  onPressed: cloudAuth.config == null
+                      ? null
+                      : () async {
+                          final payload = jsonEncode({
+                            'ovolite_imessage_config': 1,
+                            'url': cloudAuth.config!.url.trim(),
+                            'anon_key': cloudAuth.config!.anonKey.trim(),
+                            if (cloudAuth.userEmail != null &&
+                                cloudAuth.userEmail!.isNotEmpty)
+                              'email': cloudAuth.userEmail,
+                          });
+                          await Clipboard.setData(ClipboardData(text: payload));
+                          if (context.mounted) {
+                            LibraryActions.showSnack(context, '成功复制');
+                          }
+                        },
+                  icon: const Icon(Icons.chat_bubble_outline_rounded, size: 17),
+                  label: Text(
+                    cloudAuth.config == null
+                        ? '请先在上方配置云同步'
+                        : '一键复制 iMessage 贴纸配置',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+        ],
 
         // AI Auto-Classification Center (Scheme B + Scheme A with Priority & Switches)
         const AiClassifyPanel(),
