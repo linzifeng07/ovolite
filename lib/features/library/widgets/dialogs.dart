@@ -22,6 +22,7 @@ Future<void> showMemeDetailModal({
   required VoidCallback onCopyRaw,
   required VoidCallback? onCopyFile,
   required VoidCallback? onIosShare,
+  VoidCallback? onSaveToPhotos,
   required VoidCallback? onExportOriginal,
   required VoidCallback onDeleteOrRestore,
 }) {
@@ -34,6 +35,7 @@ Future<void> showMemeDetailModal({
     onCopyRaw: onCopyRaw,
     onCopyFile: onCopyFile,
     onIosShare: onIosShare,
+    onSaveToPhotos: onSaveToPhotos,
     onExportOriginal: onExportOriginal,
     onDeleteOrRestore: onDeleteOrRestore,
   );
@@ -76,6 +78,7 @@ class _MemeDetailContent extends StatefulWidget {
     required this.onCopyRaw,
     required this.onCopyFile,
     required this.onIosShare,
+    this.onSaveToPhotos,
     required this.onExportOriginal,
     required this.onDeleteOrRestore,
   });
@@ -92,6 +95,7 @@ class _MemeDetailContent extends StatefulWidget {
   final VoidCallback onCopyRaw;
   final VoidCallback? onCopyFile;
   final VoidCallback? onIosShare;
+  final VoidCallback? onSaveToPhotos;
   final VoidCallback? onExportOriginal;
   final VoidCallback onDeleteOrRestore;
 
@@ -254,6 +258,12 @@ class _MemeDetailContentState extends State<_MemeDetailContent> {
                       size: 18,
                     ),
                     label: const Text('系统分享'),
+                  ),
+                if (widget.onSaveToPhotos != null)
+                  OutlinedButton.icon(
+                    onPressed: widget.onSaveToPhotos,
+                    icon: const Icon(Icons.photo_library_outlined, size: 18),
+                    label: const Text('保存到相册'),
                   ),
                 if (widget.onExportOriginal != null)
                   OutlinedButton.icon(

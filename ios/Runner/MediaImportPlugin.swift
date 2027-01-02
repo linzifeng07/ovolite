@@ -1,4 +1,5 @@
 import Flutter
+import Photos
 import PhotosUI
 import UIKit
 import UniformTypeIdentifiers
@@ -28,8 +29,66 @@ final class MediaImportPlugin: NSObject, FlutterPlugin, PHPickerViewControllerDe
     switch call.method {
     case "pickGifsFromPhotos":
       handlePickGifsFromPhotos(result: result)
+    case "saveGifToPhotos":
+      handleSaveGifToPhotos(call: call, result: result)
     default:
       result(FlutterMethodNotImplemented)
+    }
+  }
+
+  /// Writes unmodified raw GIF bytes into the user's Photos library using
+  /// minimal `.addOnly` permission when explicitly triggered by the user.
+  private func handleSaveGifToPhotos(call: FlutterMethodCall, result: @escaping FlutterResult) {
+    guard let args = call.arguments as? [String: Any],
+          let filePath = args["filePath"] as? String,
+          !filePath.isEmpty else {
+      result([
+        "ok": false,
+        "errorCode": "file_missing",
+        "errorMessage": "未提供要保存的 GIF 文件路径。",
+      ])
+      return
+    }
+
+    let fileURL = URL(fileURLWithPath: filePath)
+    guard FileManager.default.fileExists(atPath: fileURL.path) else {
+      result([
+        "ok": false,
+        "errorCode": "file_missing",
+        "errorMessage": "本地 GIF 原文件不存在，请先下载或同步后重试。",
+      ])
+      return
+    }
+
+    PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+      guard status == .authorized || status == .limited else {
+        DispatchQueue.main.async {
+          result([
+            "ok": false,
+            "errorCode": "photo_permission_denied",
+            "errorMessage": "未获得「添加照片」权限，请在系统设置 → ovolite → 照片中开启「仅添加照片」。",
+          ])
+        }
+        return
+      }
+
+      PHPhotoLibrary.shared().performChanges({
+        let request = PHAssetCreationRequest.forAsset()
+        request.addResource(with: .photo, fileURL: fileURL, options: nil)
+      }) { success, error in
+        DispatchQueue.main.async {
+          if success {
+            result(["ok": true])
+          } else {
+            let msg = error?.localizedDescription ?? "未知系统错误"
+            result([
+              "ok": false,
+              "errorCode": "save_failed",
+              "errorMessage": "保存到相册失败：\(msg)",
+            ])
+          }
+        }
+      }
     }
   }
 

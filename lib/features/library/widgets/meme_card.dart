@@ -305,16 +305,6 @@ class _MemeCardState extends State<MemeCard> {
                   memeId: widget.meme.id,
                   globalPosition: details.globalPosition,
                   screenSize: MediaQuery.sizeOf(context),
-                );
-              };
-              instance.onLongPressMoveUpdate = (details) {
-                previewCtrl.updatePointer(
-                  globalPosition: details.globalPosition,
-                  screenSize: MediaQuery.sizeOf(context),
-                );
-              };
-              instance.onLongPressEnd = (_) {
-                previewCtrl.endPreview(
                   onOpenMenu: (targetMeme) {
                     final handler = widget.onPreviewOpenMenu;
                     if (handler != null) {
@@ -324,6 +314,15 @@ class _MemeCardState extends State<MemeCard> {
                     }
                   },
                 );
+              };
+              instance.onLongPressMoveUpdate = (details) {
+                previewCtrl.updatePointer(
+                  globalPosition: details.globalPosition,
+                  screenSize: MediaQuery.sizeOf(context),
+                );
+              };
+              instance.onLongPressEnd = (_) {
+                previewCtrl.endPreview();
               };
               instance.onLongPressCancel = previewCtrl.cancelPreview;
             },

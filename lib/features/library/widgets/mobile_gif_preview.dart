@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui';
@@ -25,23 +26,32 @@ class PreviewCardTarget {
   final BuildContext? Function() contextGetter;
 }
 
-/// Coordinates mobile "light-hold to preview + scrub across cards + drop onto
-/// bottom Liquid Glass capsule for full action sheet".
+/// Coordinates mobile "light-hold (0.22s) to preview + free 2D scrub across
+/// cards + dwell (~0.65s) on the current card to open its full action sheet".
+///
+/// Why Scheme A?
+/// Removing the bottom drop-target capsule prevents accidental card switching
+/// when dragging downward toward the bottom of the screen.
 class MobileHoldPreviewController extends ChangeNotifier {
-  MobileHoldPreviewController({this.onEnsureLocalOriginal});
+  MobileHoldPreviewController({
+    this.onEnsureLocalOriginal,
+    this.dwellMenuDuration = const Duration(milliseconds: 650),
+  });
 
   final Future<void> Function(MemeRecord meme)? onEnsureLocalOriginal;
+  final Duration dwellMenuDuration;
 
   final Map<String, PreviewCardTarget> _targets = <String, PreviewCardTarget>{};
-  final GlobalKey actionPillKey = GlobalKey(debugLabel: 'preview_action_pill');
 
   bool _active = false;
   MemeRecord? _activeMeme;
   File? _activeThumbFile;
   File? _activeOriginalFile;
   Offset? _pointerGlobalPosition;
-  bool _hoveringActionDock = false;
   bool _placePreviewLower = false;
+  int _dwellGeneration = 0;
+  Timer? _dwellTimer;
+  void Function(MemeRecord meme)? _onDwellOpenMenu;
   final Set<String> _downloadRequestedIds = <String>{};
 
   bool get isActive => _active && _activeMeme != null;
@@ -50,8 +60,9 @@ class MobileHoldPreviewController extends ChangeNotifier {
   File? get activeThumbFile => _activeThumbFile;
   File? get activeOriginalFile => _activeOriginalFile;
   Offset? get pointerGlobalPosition => _pointerGlobalPosition;
-  bool get hoveringActionDock => _hoveringActionDock;
   bool get placePreviewLower => _placePreviewLower;
+  int get dwellGeneration => _dwellGeneration;
+  bool get isDwellArmed => _active && _dwellTimer != null;
 
   void registerTarget(PreviewCardTarget target) {
     _targets[target.meme.id] = target;
@@ -80,6 +91,7 @@ class MobileHoldPreviewController extends ChangeNotifier {
     required String memeId,
     required Offset globalPosition,
     required Size screenSize,
+    required void Function(MemeRecord meme) onOpenMenu,
   }) {
     final target = _targets[memeId];
     if (target == null) return;
@@ -89,12 +101,13 @@ class MobileHoldPreviewController extends ChangeNotifier {
     _activeThumbFile = target.thumbFile;
     _activeOriginalFile = target.originalFile;
     _pointerGlobalPosition = globalPosition;
-    _hoveringActionDock = false;
+    _onDwellOpenMenu = onOpenMenu;
     // Place preview away from the user's thumb so the animation is never covered.
     _placePreviewLower = globalPosition.dy < screenSize.height * 0.44;
 
     HapticFeedback.lightImpact();
     _maybeTriggerCloudDownload(target.meme);
+    _restartDwellTimer();
     notifyListeners();
   }
 
@@ -107,40 +120,35 @@ class MobileHoldPreviewController extends ChangeNotifier {
     _pointerGlobalPosition = globalPosition;
     bool changed = false;
 
-    final overDock = _isPointInActionDock(globalPosition);
-    if (overDock != _hoveringActionDock) {
-      _hoveringActionDock = overDock;
-      HapticFeedback.mediumImpact();
-      changed = true;
-    }
-
     // Hysteresis zone so the preview smoothly glides out of the finger's way
     // without jittering near the vertical midpoint.
-    if (overDock && _placePreviewLower) {
+    if (!_placePreviewLower && globalPosition.dy < screenSize.height * 0.34) {
+      _placePreviewLower = true;
+      changed = true;
+    } else if (_placePreviewLower &&
+        globalPosition.dy > screenSize.height * 0.56) {
       _placePreviewLower = false;
       changed = true;
-    } else if (!overDock) {
-      if (!_placePreviewLower && globalPosition.dy < screenSize.height * 0.34) {
-        _placePreviewLower = true;
-        changed = true;
-      } else if (_placePreviewLower &&
-          globalPosition.dy > screenSize.height * 0.56) {
-        _placePreviewLower = false;
-        changed = true;
-      }
     }
 
-    // Scrub across visible grid cards when not targeting the bottom action pill.
-    if (!overDock) {
-      final hit = _hitTestCard(globalPosition);
-      if (hit != null && hit.meme.id != _activeMeme?.id) {
-        _activeMeme = hit.meme;
-        _activeThumbFile = hit.thumbFile;
-        _activeOriginalFile = hit.originalFile;
-        HapticFeedback.selectionClick();
-        _maybeTriggerCloudDownload(hit.meme);
+    // Free 2D scrub across visible grid cards: switching cards restarts dwell.
+    final hit = _hitTestCard(globalPosition);
+    if (hit == null) {
+      if (_dwellTimer != null) {
+        _cancelDwellTimer();
         changed = true;
       }
+    } else if (hit.meme.id != _activeMeme?.id) {
+      _activeMeme = hit.meme;
+      _activeThumbFile = hit.thumbFile;
+      _activeOriginalFile = hit.originalFile;
+      HapticFeedback.selectionClick();
+      _maybeTriggerCloudDownload(hit.meme);
+      _restartDwellTimer();
+      changed = true;
+    } else if (_dwellTimer == null) {
+      _restartDwellTimer();
+      changed = true;
     }
 
     if (changed) {
@@ -148,15 +156,9 @@ class MobileHoldPreviewController extends ChangeNotifier {
     }
   }
 
-  void endPreview({required void Function(MemeRecord meme) onOpenMenu}) {
+  void endPreview() {
     if (!_active) return;
-    final meme = _activeMeme;
-    final shouldOpenMenu = _hoveringActionDock && meme != null;
     _reset();
-    if (shouldOpenMenu) {
-      HapticFeedback.lightImpact();
-      onOpenMenu(meme);
-    }
   }
 
   void cancelPreview() {
@@ -164,13 +166,41 @@ class MobileHoldPreviewController extends ChangeNotifier {
     _reset();
   }
 
+  @override
+  void dispose() {
+    _cancelDwellTimer();
+    _onDwellOpenMenu = null;
+    super.dispose();
+  }
+
+  void _restartDwellTimer() {
+    _cancelDwellTimer();
+    _dwellGeneration += 1;
+    final expectedGen = _dwellGeneration;
+    _dwellTimer = Timer(dwellMenuDuration, () {
+      if (!_active || expectedGen != _dwellGeneration) return;
+      final meme = _activeMeme;
+      final callback = _onDwellOpenMenu;
+      if (meme == null || callback == null) return;
+      HapticFeedback.mediumImpact();
+      _reset();
+      callback(meme);
+    });
+  }
+
+  void _cancelDwellTimer() {
+    _dwellTimer?.cancel();
+    _dwellTimer = null;
+  }
+
   void _reset() {
+    _cancelDwellTimer();
     _active = false;
     _activeMeme = null;
     _activeThumbFile = null;
     _activeOriginalFile = null;
     _pointerGlobalPosition = null;
-    _hoveringActionDock = false;
+    _onDwellOpenMenu = null;
     _placePreviewLower = false;
     notifyListeners();
   }
@@ -183,16 +213,6 @@ class MobileHoldPreviewController extends ChangeNotifier {
     fetcher(meme).whenComplete(() {
       _downloadRequestedIds.remove(meme.id);
     });
-  }
-
-  bool _isPointInActionDock(Offset globalPos) {
-    final ctx = actionPillKey.currentContext;
-    if (ctx == null) return false;
-    final ro = ctx.findRenderObject();
-    if (ro is! RenderBox || !ro.hasSize || !ro.attached) return false;
-    final origin = ro.localToGlobal(Offset.zero);
-    final rect = (origin & ro.size).inflate(18);
-    return rect.contains(globalPos);
   }
 
   PreviewCardTarget? _hitTestCard(Offset globalPos) {
@@ -369,61 +389,72 @@ class MobileGifPreviewOverlay extends StatelessWidget {
                 ),
               ),
 
-              // Bottom Liquid Glass Drop Target Capsule for full action menu
+              // Non-interactive Liquid Glass hint capsule with dwell progress ring
               Positioned(
-                left: 22,
-                right: 22,
+                left: 20,
+                right: 20,
                 bottom: bottomSafe + 16,
                 child: Center(
-                  child: AnimatedScale(
-                    scale: controller.hoveringActionDock ? 1.07 : 1.0,
-                    duration: const Duration(milliseconds: 160),
-                    curve: Curves.easeOutBack,
-                    child: KeyedSubtree(
-                      key: controller.actionPillKey,
-                      child: LiquidGlass(
-                        isCapsule: true,
-                        blurSigma: 28,
-                        style: LiquidGlassStyle.regular,
-                        tintColor: controller.hoveringActionDock
-                            ? (isDark
-                                ? const Color(0xFFF5F1E8).withValues(alpha: 0.28)
-                                : const Color(0xFF1D1A17).withValues(alpha: 0.16))
-                            : null,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 20,
-                          vertical: 14,
+                  child: LiquidGlass(
+                    isCapsule: true,
+                    blurSigma: 28,
+                    style: LiquidGlassStyle.regular,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 12,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: controller.isDwellArmed
+                              ? TweenAnimationBuilder<double>(
+                                  key: ValueKey(
+                                    'dwell_${meme.id}_${controller.dwellGeneration}',
+                                  ),
+                                  tween: Tween<double>(begin: 0.0, end: 1.0),
+                                  duration: controller.dwellMenuDuration,
+                                  curve: Curves.linear,
+                                  builder: (context, progress, _) => Stack(
+                                    alignment: Alignment.center,
+                                    children: [
+                                      CircularProgressIndicator(
+                                        value: progress,
+                                        strokeWidth: 2.2,
+                                        backgroundColor: p.textSecondary
+                                            .withValues(alpha: 0.25),
+                                        color: p.textPrimary,
+                                      ),
+                                      Icon(
+                                        Icons.more_horiz_rounded,
+                                        size: 11,
+                                        color: p.textPrimary,
+                                      ),
+                                    ],
+                                  ),
+                                )
+                              : Icon(
+                                  Icons.touch_app_rounded,
+                                  size: 16,
+                                  color: p.textSecondary,
+                                ),
                         ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              controller.hoveringActionDock
-                                  ? Icons.tune_rounded
-                                  : Icons.more_horiz_rounded,
-                              size: 18,
+                        const SizedBox(width: 9),
+                        Flexible(
+                          child: Text(
+                            '继续按住展开更多操作 · 滑屏连看相邻表情',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12.2,
+                              fontWeight: FontWeight.w600,
                               color: p.textPrimary,
                             ),
-                            const SizedBox(width: 8),
-                            Flexible(
-                              child: Text(
-                                controller.hoveringActionDock
-                                    ? '松手打开操作菜单（分享 · 收藏 · 编辑 · 删除）'
-                                    : '滑屏可连看 · 拖到此处松手打开更多操作',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: controller.hoveringActionDock
-                                      ? FontWeight.w700
-                                      : FontWeight.w600,
-                                  color: p.textPrimary,
-                                ),
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
-                      ),
+                      ],
                     ),
                   ),
                 ),

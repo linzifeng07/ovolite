@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -219,7 +220,7 @@ void main() {
     await _disposeTree(tester);
   });
 
-  testWidgets('Mobile light-hold opens GIF preview, scrubs to neighbor, and drops to menu', (
+  testWidgets('Mobile light-hold opens GIF preview, scrubs to neighbor, and dwells to open menu', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -277,8 +278,9 @@ void main() {
 
     expect(find.text('GIF 预览'), findsOneWidget);
     expect(find.textContaining('160×160 · 8 帧'), findsOneWidget);
+    expect(find.textContaining('继续按住展开更多操作'), findsOneWidget);
 
-    // 2. Scrub finger without lifting onto the neighboring Kaomoji card -> preview switches!
+    // 2. Scrub finger without lifting onto the neighboring Kaomoji card -> preview switches & dwell resets!
     await gesture.moveTo(kaomojiCenter);
     await tester.pump(const Duration(milliseconds: 160));
 
@@ -291,28 +293,75 @@ void main() {
     );
     expect(find.text('GIF 预览'), findsNothing);
 
-    // 3. Release anywhere outside bottom capsule -> preview immediately closes!
+    // 3. Release before dwell finishes -> preview immediately closes without opening menu!
     await gesture.up();
     await tester.pump(const Duration(milliseconds: 100));
-    expect(find.textContaining('拖到此处松手打开更多操作'), findsNothing);
+    expect(find.textContaining('继续按住展开更多操作'), findsNothing);
+    expect(find.text('编辑名称、分类与标签'), findsNothing);
 
-    // 4. Hold again and drag onto bottom action capsule -> release opens action sheet!
+    // 4. Hold again (260ms) and keep dwelling (~700ms) -> action sheet opens cleanly!
     final gesture2 = await tester.startGesture(gifCenter);
     await tester.pump(const Duration(milliseconds: 260));
     await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text('GIF 预览'), findsOneWidget);
 
-    final dropPill = find.textContaining('拖到此处松手打开更多操作');
-    expect(dropPill, findsOneWidget);
-    final pillCenter = tester.getCenter(dropPill);
-
-    await gesture2.moveTo(pillCenter);
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(find.textContaining('松手打开操作菜单'), findsOneWidget);
-
-    await gesture2.up();
+    await tester.pump(const Duration(milliseconds: 700));
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('编辑名称、分类与标签'), findsOneWidget);
 
+    await gesture2.up();
+    await tester.pump(const Duration(milliseconds: 50));
+
     await _disposeTree(tester);
+  });
+
+  test('IosPhotosGifPicker.saveGifToPhotos handles success and permission denied', () async {
+    const channel = MethodChannel(IosPhotosGifPicker.channelName);
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    String? capturedMethod;
+    Map<Object?, Object?>? capturedArgs;
+
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      capturedMethod = call.method;
+      capturedArgs = call.arguments as Map<Object?, Object?>?;
+      return <String, dynamic>{'ok': true};
+    });
+
+    final picker = IosPhotosGifPicker(channel: channel);
+    final okRes = await picker.saveGifToPhotos('/tmp/cat.gif');
+    expect(okRes.ok, isTrue);
+    expect(capturedMethod, 'saveGifToPhotos');
+    expect(capturedArgs?['filePath'], '/tmp/cat.gif');
+
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      return <String, dynamic>{
+        'ok': false,
+        'errorCode': 'photo_permission_denied',
+        'errorMessage': '未获得「添加照片」权限',
+      };
+    });
+
+    final deniedRes = await picker.saveGifToPhotos('/tmp/cat.gif');
+    expect(deniedRes.ok, isFalse);
+    expect(deniedRes.errorCode, 'photo_permission_denied');
+    expect(deniedRes.errorMessage, contains('权限'));
+  });
+
+  test('iosStickerSendModeProvider defaults to sticker and persists changes', () async {
+    final container = ProviderContainer(
+      overrides: [
+        appEnvironmentProvider.overrideWith((ref) async => env),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await container.read(appEnvironmentProvider.future);
+    expect(container.read(iosStickerSendModeProvider), 'sticker');
+
+    await container.read(iosStickerSendModeProvider.notifier).setMode('lossless');
+    expect(container.read(iosStickerSendModeProvider), 'lossless');
+    expect(await db.getPreference('ios_imessage_sticker_mode'), 'lossless');
   });
 }

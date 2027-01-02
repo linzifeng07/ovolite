@@ -70,6 +70,26 @@ struct StickerSupabaseConfig: Codable, Equatable {
     let url: String
     let anonKey: String
     let emailHint: String?
+    let defaultMode: String?
+
+    init(
+        url: String,
+        anonKey: String,
+        emailHint: String?,
+        defaultMode: String? = nil
+    ) {
+        self.url = url
+        self.anonKey = anonKey
+        self.emailHint = emailHint
+        self.defaultMode = defaultMode
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case url
+        case anonKey
+        case emailHint
+        case defaultMode = "default_mode"
+    }
 
     var normalizedUrl: String {
         url.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -85,9 +105,8 @@ struct StickerSupabaseConfig: Codable, Equatable {
         return true
     }
 
-    /// Parses either JSON copied from main ovolite app's Settings card
-    /// `{"ovolite_imessage_config":1,"url":"...","anon_key":"...","email":"..."}`
-    /// or plain key=value lines.
+    /// Parses JSON copied from main ovolite app's Settings card
+    /// `{"ovolite_imessage_config":1,"url":"...","anon_key":"...","email":"...","default_mode":"sticker"}`.
     static func parseFromClipboard(_ raw: String) -> StickerSupabaseConfig? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
@@ -98,7 +117,21 @@ struct StickerSupabaseConfig: Codable, Equatable {
             let anon = ((obj["anon_key"] as? String) ?? (obj["anonKey"] as? String))?
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let email = (obj["email"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let cfg = StickerSupabaseConfig(url: url, anonKey: anon, emailHint: email)
+            let rawMode = (obj["default_mode"] as? String)?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased()
+            let normalizedMode: String?
+            if rawMode == "lossless" || rawMode == "sticker" {
+                normalizedMode = rawMode
+            } else {
+                normalizedMode = nil
+            }
+            let cfg = StickerSupabaseConfig(
+                url: url,
+                anonKey: anon,
+                emailHint: email,
+                defaultMode: normalizedMode
+            )
             return cfg.isValid ? cfg : nil
         }
         return nil
@@ -125,8 +158,34 @@ final class ExtensionVault {
     private let service = "com.memesync.memesync.MessagesExtension.vault"
     private let configAccount = "supabase_public_config_v1"
     private let sessionAccount = "supabase_session_v1"
+    private let sendModeDefaultsKey = "ovolite_imessage_send_mode_v1"
 
     private init() {}
+
+    // MARK: Preferred Send Mode
+
+    func loadPreferredSendMode() -> String {
+        if let saved = UserDefaults.standard.string(forKey: sendModeDefaultsKey)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased(),
+           saved == "lossless" || saved == "sticker" {
+            return saved
+        }
+        if let fromConfig = loadConfig()?.defaultMode?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased(),
+           fromConfig == "lossless" || fromConfig == "sticker" {
+            return fromConfig
+        }
+        return "sticker"
+    }
+
+    func savePreferredSendMode(_ mode: String) {
+        let normalized = mode.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "lossless"
+            ? "lossless"
+            : "sticker"
+        UserDefaults.standard.set(normalized, forKey: sendModeDefaultsKey)
+    }
 
     var cacheRootURL: URL {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first

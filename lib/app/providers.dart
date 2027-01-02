@@ -19,6 +19,7 @@ import '../features/library/widgets/brand_logo.dart';
 const String _kPrefTheme = 'app_theme_mode';
 const String _kPrefDesktopCopyMode = 'desktop_copy_mode';
 const String _kPrefDesktopHoverPreview = 'desktop_hover_preview_enabled';
+const String _kPrefIosStickerSendMode = 'ios_imessage_sticker_mode';
 const String _kPrefCustomCategories = 'custom_categories_json';
 
 const List<String> kDefaultStarterCategories = ['猫猫', '动漫', '搞笑', '日常'];
@@ -31,6 +32,7 @@ class AppEnvironment {
     required this.initialTheme,
     required this.initialDesktopCopyMode,
     this.initialDesktopHoverPreview = true,
+    this.initialIosStickerSendMode = 'sticker',
     required this.initialCategories,
   });
 
@@ -40,6 +42,7 @@ class AppEnvironment {
   final AppThemePreference initialTheme;
   final DesktopCopyMode initialDesktopCopyMode;
   final bool initialDesktopHoverPreview;
+  final String initialIosStickerSendMode;
   final List<String> initialCategories;
 }
 
@@ -122,6 +125,7 @@ final appEnvironmentProvider = FutureProvider<AppEnvironment>((ref) async {
   final themeRaw = await db.getPreference(_kPrefTheme);
   final copyModeRaw = await db.getPreference(_kPrefDesktopCopyMode);
   final hoverPreviewRaw = await db.getPreference(_kPrefDesktopHoverPreview);
+  final iosStickerModeRaw = await db.getPreference(_kPrefIosStickerSendMode);
   final catsRaw = await db.getPreference(_kPrefCustomCategories);
 
   List<String> categories = kDefaultStarterCategories;
@@ -148,6 +152,8 @@ final appEnvironmentProvider = FutureProvider<AppEnvironment>((ref) async {
       fallback: defaultDesktopCopyMode,
     ),
     initialDesktopHoverPreview: hoverPreviewRaw != 'false',
+    initialIosStickerSendMode:
+        iosStickerModeRaw == 'lossless' ? 'lossless' : 'sticker',
     initialCategories: categories,
   );
 });
@@ -254,6 +260,29 @@ class DesktopHoverPreviewNotifier extends Notifier<bool> {
 final desktopHoverPreviewProvider =
     NotifierProvider<DesktopHoverPreviewNotifier, bool>(
   DesktopHoverPreviewNotifier.new,
+);
+
+class IosStickerSendModeNotifier extends Notifier<String> {
+  @override
+  String build() {
+    final envAsync = ref.watch(appEnvironmentProvider);
+    final raw = envAsync.asData?.value.initialIosStickerSendMode;
+    return raw == 'lossless' ? 'lossless' : 'sticker';
+  }
+
+  Future<void> setMode(String mode) async {
+    final normalized = mode == 'lossless' ? 'lossless' : 'sticker';
+    state = normalized;
+    final env = ref.read(appEnvironmentProvider).asData?.value;
+    if (env != null) {
+      await env.db.setPreference(_kPrefIosStickerSendMode, normalized);
+    }
+  }
+}
+
+final iosStickerSendModeProvider =
+    NotifierProvider<IosStickerSendModeNotifier, String>(
+  IosStickerSendModeNotifier.new,
 );
 
 final windowsAutostartServiceProvider = Provider<WindowsAutostartService>(

@@ -64,6 +64,7 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
     final themePref = ref.watch(themePreferenceProvider);
     final copyMode = ref.watch(desktopCopyModeProvider);
     final hoverPreviewEnabled = ref.watch(desktopHoverPreviewProvider);
+    final iosStickerMode = ref.watch(iosStickerSendModeProvider);
     final autostartState = ref.watch(windowsAutostartProvider);
     final cloudAuth = ref.watch(cloudAuthProvider);
     final counts = ref.watch(libraryCountsProvider);
@@ -131,15 +132,56 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
         if (Platform.isIOS) ...[
           _SectionCard(
             title: 'iMessage 贴纸扩展',
-            subtitle: '在「信息」App 点左下角 + → ovolite，支持动图撕贴气泡、无损原图直发与颜文字零乱码',
+            subtitle: '在「信息」App 点左下角 + → ovolite，支持高清大尺寸动图撕贴气泡、无损原图直发与颜文字零乱码',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
+                  '默认发送模式',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: p.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(
+                      value: 'sticker',
+                      label: Text('贴纸模式（推荐）'),
+                      icon: Icon(Icons.auto_awesome_outlined, size: 16),
+                    ),
+                    ButtonSegment(
+                      value: 'lossless',
+                      label: Text('原图模式（无损）'),
+                      icon: Icon(Icons.gif_box_outlined, size: 16),
+                    ),
+                  ],
+                  selected: {iosStickerMode},
+                  onSelectionChanged: (set) {
+                    ref
+                        .read(iosStickerSendModeProvider.notifier)
+                        .setMode(set.first);
+                  },
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  iosStickerMode == 'sticker'
+                      ? '贴纸模式：自动生成高清大尺寸 HEICS/APNG 动图贴纸（≤500KB），支持长按撕贴到聊天气泡上，发出去更大更清晰。'
+                      : '原图模式：直接以附件形式发送 100% 未经重编码的原始 GIF 文件，画质与帧率完全无损，但不可撕贴到气泡。',
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.45,
+                    color: p.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
                   '零 App Group 方案（兼容全能签 1 年个人定制证书）：\n'
-                  '1. 点击下方复制 Supabase 公开配置（不含密码）\n'
-                  '2. 打开系统「信息」→ 点 + → 选 ovolite → 点「从剪贴板一键粘贴配置」并登录一次\n'
-                  '3. 之后贴纸本地缓存秒开，≤500KB 原字节贴气泡，大 GIF 可切「原图」无损发送',
+                  '1. 点击下方复制配置（含当前默认模式，不含密码）\n'
+                  '2. 首次使用：在系统「信息」→ + → ovolite 点「从剪贴板一键粘贴配置」并登录\n'
+                  '3. 随时可在 iMessage 顶部点「贴纸 ⇄ / 原图 ⇄」一键切换，或在「…」菜单点「从剪贴板同步主 App 模式/配置」',
                   style: TextStyle(
                     fontSize: 12.5,
                     height: 1.5,
@@ -155,6 +197,7 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
                             'ovolite_imessage_config': 1,
                             'url': cloudAuth.config!.url.trim(),
                             'anon_key': cloudAuth.config!.anonKey.trim(),
+                            'default_mode': iosStickerMode,
                             if (cloudAuth.userEmail != null &&
                                 cloudAuth.userEmail!.isNotEmpty)
                               'email': cloudAuth.userEmail,

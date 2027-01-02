@@ -27,7 +27,20 @@ class PhotoGifPickResult {
   final String? errorMessage;
 }
 
-/// Bridges the iOS `PHPickerViewController` lossless raw GIF importer.
+class PhotoGifSaveResult {
+  const PhotoGifSaveResult({
+    required this.ok,
+    this.errorCode,
+    this.errorMessage,
+  });
+
+  final bool ok;
+  final String? errorCode;
+  final String? errorMessage;
+}
+
+/// Bridges the iOS `PHPickerViewController` lossless raw GIF importer and
+/// minimal `.addOnly` lossless Photos saver.
 class IosPhotosGifPicker {
   IosPhotosGifPicker({MethodChannel? channel})
       : _channel = channel ?? const MethodChannel(channelName);
@@ -107,6 +120,44 @@ class IosPhotosGifPicker {
         failedMessages: [],
         errorCode: 'unsupported_platform',
         errorMessage: '仅 iPhone / iPad 支持从系统相册直接无损导入 GIF。',
+      );
+    }
+  }
+
+  /// Explicitly writes unmodified GIF bytes to the iOS Photos library via
+  /// `.addOnly` permission. Never invoked automatically on import.
+  Future<PhotoGifSaveResult> saveGifToPhotos(String filePath) async {
+    try {
+      final raw = await _channel.invokeMapMethod<String, dynamic>(
+        'saveGifToPhotos',
+        <String, dynamic>{'filePath': filePath},
+      );
+      if (raw == null) {
+        return const PhotoGifSaveResult(
+          ok: false,
+          errorCode: 'null_response',
+          errorMessage: '保存到相册返回空响应。',
+        );
+      }
+      if (raw['ok'] == true) {
+        return const PhotoGifSaveResult(ok: true);
+      }
+      return PhotoGifSaveResult(
+        ok: false,
+        errorCode: raw['errorCode']?.toString() ?? 'save_failed',
+        errorMessage: raw['errorMessage']?.toString() ?? '保存到相册失败。',
+      );
+    } on PlatformException catch (e) {
+      return PhotoGifSaveResult(
+        ok: false,
+        errorCode: e.code,
+        errorMessage: e.message ?? '保存到相册失败。',
+      );
+    } on MissingPluginException {
+      return const PhotoGifSaveResult(
+        ok: false,
+        errorCode: 'unsupported_platform',
+        errorMessage: '仅 iPhone / iPad 支持无损保存到系统相册。',
       );
     }
   }

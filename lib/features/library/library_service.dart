@@ -680,6 +680,71 @@ class LibraryService {
     }
   }
 
+  /// Saves unmodified raw GIF bytes to the iOS Photos library when explicitly
+  /// requested by the user. Never called during import.
+  Future<PhotoGifSaveResult> saveGifToPhotosIos(
+    MemeRecord meme, {
+    void Function(String stage)? onDownloadStage,
+  }) async {
+    if (!meme.isGif) {
+      return const PhotoGifSaveResult(
+        ok: false,
+        errorCode: 'not_gif',
+        errorMessage: '仅 GIF 动图支持保存到相册。',
+      );
+    }
+
+    var effective = meme;
+    if (effective.needsDownload) {
+      final engine = syncEngineGetter?.call() ??
+          await syncEngineAsyncGetter?.call();
+      if (engine == null) {
+        return const PhotoGifSaveResult(
+          ok: false,
+          errorCode: 'not_cached_offline',
+          errorMessage: '该云端 GIF 尚未下载到本机，当前离线无法保存到相册。',
+        );
+      }
+      try {
+        await engine.downloadAndVerifyOriginal(
+          effective,
+          onStage: onDownloadStage,
+        );
+        effective = (await db.findById(effective.id)) ?? effective;
+      } catch (e) {
+        return PhotoGifSaveResult(
+          ok: false,
+          errorCode: 'download_failed',
+          errorMessage: '按需下载原图失败：$e',
+        );
+      }
+    }
+
+    if (effective.localOriginalRelPath == null) {
+      return const PhotoGifSaveResult(
+        ok: false,
+        errorCode: 'not_cached',
+        errorMessage: '本地尚未缓存该 GIF 原文件，无法保存到相册。',
+      );
+    }
+
+    try {
+      await storage.readAndVerifyOriginal(
+        relativePath: effective.localOriginalRelPath!,
+        expectedSha256: effective.sha256,
+        expectedByteSize: effective.byteSize,
+      );
+      final file = storage.resolveRelativePath(effective.localOriginalRelPath!);
+      return await iosPhotosPicker.saveGifToPhotos(file.path);
+    } on StorageIntegrityException catch (e) {
+      return PhotoGifSaveResult(
+        ok: false,
+        errorCode: e.code,
+        errorMessage: e.message,
+      );
+    }
+  }
+
   Future<void> toggleFavorite(MemeRecord meme) async {
     final now = DateTime.now().toUtc();
     final nextFav = !meme.isFavorite;

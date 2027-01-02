@@ -53,6 +53,9 @@ final class MessagesViewController: MSMessagesAppViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        sendMode = ExtensionVault.shared.loadPreferredSendMode() == "lossless"
+            ? .lossless
+            : .sticker
         buildBrowserUI()
         buildSetupUI()
         applyTheme()
@@ -543,7 +546,7 @@ final class MessagesViewController: MSMessagesAppViewController {
     }
 
     private func updateModeButtonTitle() {
-        let title = sendMode == .sticker ? "贴纸" : "原图"
+        let title = sendMode == .sticker ? "贴纸 ⇄" : "原图 ⇄"
         modeButton.setTitle(title, for: .normal)
         applyTheme()
     }
@@ -566,6 +569,13 @@ final class MessagesViewController: MSMessagesAppViewController {
             image: UIImage(systemName: sendMode == .sticker ? "photo" : "face.smiling")
         ) { [weak self] _ in
             self?.onToggleSendMode()
+        }
+
+        let syncConfigAction = UIAction(
+            title: "从剪贴板同步主 App 模式/配置",
+            image: UIImage(systemName: "doc.on.clipboard")
+        ) { [weak self] _ in
+            self?.syncModeAndConfigFromClipboard()
         }
 
         let clearCacheAction = UIAction(
@@ -591,6 +601,7 @@ final class MessagesViewController: MSMessagesAppViewController {
         moreButton.menu = UIMenu(title: "ovolite iMessage 贴纸", children: [
             infoAction,
             modeHint,
+            syncConfigAction,
             clearCacheAction,
             signOutAction,
         ])
@@ -612,13 +623,37 @@ final class MessagesViewController: MSMessagesAppViewController {
 
     @objc private func onToggleSendMode() {
         sendMode = (sendMode == .sticker) ? .lossless : .sticker
+        ExtensionVault.shared.savePreferredSendMode(sendMode == .sticker ? "sticker" : "lossless")
         updateModeButtonTitle()
         updateAccountMenu()
         collectionView.reloadData()
         showToast(
-            sendMode == .sticker ? "贴纸模式：点发或长按撕贴到气泡" : "原图模式：单击发送 100% 无损 GIF",
+            sendMode == .sticker ? "贴纸模式：高清大尺寸撕贴气泡" : "原图模式：单击发送 100% 无损 GIF",
             isError: false
         )
+    }
+
+    private func syncModeAndConfigFromClipboard() {
+        guard let raw = UIPasteboard.general.string,
+              let parsed = StickerSupabaseConfig.parseFromClipboard(raw) else {
+            showToast("剪贴板里没有主 App 配置，请先在主 App 设置页复制", isError: true)
+            return
+        }
+        ExtensionVault.shared.saveConfig(parsed)
+        if let dm = parsed.defaultMode {
+            let next: SendMode = (dm == "lossless") ? .lossless : .sticker
+            sendMode = next
+            ExtensionVault.shared.savePreferredSendMode(dm)
+            updateModeButtonTitle()
+            updateAccountMenu()
+            collectionView.reloadData()
+            showToast(
+                next == .sticker ? "已同步主 App：默认贴纸模式" : "已同步主 App：默认原图模式",
+                isError: false
+            )
+        } else {
+            showToast("已同步主 App 公开配置", isError: false)
+        }
     }
 
     @objc private func onTapRefresh() {
@@ -637,6 +672,11 @@ final class MessagesViewController: MSMessagesAppViewController {
         anonKeyField.text = parsed.anonKey
         if let email = parsed.emailHint, !email.isEmpty {
             emailField.text = email
+        }
+        if let dm = parsed.defaultMode {
+            sendMode = (dm == "lossless") ? .lossless : .sticker
+            ExtensionVault.shared.savePreferredSendMode(dm)
+            updateModeButtonTitle()
         }
         setupBadgeLabel.text = "✓ 已识别配置，输入密码即可登录同步"
         setupBadgeLabel.isHidden = false

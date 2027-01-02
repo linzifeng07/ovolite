@@ -380,6 +380,31 @@ class LibraryActions {
     );
   }
 
+  static Future<void> saveToPhotos(
+    BuildContext context,
+    WidgetRef ref,
+    MemeRecord meme,
+  ) async {
+    final service = ref.read(libraryServiceProvider);
+    if (meme.needsDownload && context.mounted) {
+      showSnack(context, '原图未缓存，正在下载并校验 SHA-256...');
+    }
+    final res = await service.saveGifToPhotosIos(
+      meme,
+      onDownloadStage: (stage) {
+        if (context.mounted) {
+          showSnack(context, stage);
+        }
+      },
+    );
+    if (!context.mounted) return;
+    showSnack(
+      context,
+      res.ok ? '已无损保存到相册' : (res.errorMessage ?? '保存到相册失败。'),
+      isError: !res.ok,
+    );
+  }
+
   static Future<void> exportSingleOriginal(
     BuildContext context,
     WidgetRef ref,
@@ -521,6 +546,9 @@ class LibraryActions {
       onIosShare: meme.isGif && (Platform.isIOS || Platform.isAndroid)
           ? () => shareIos(context, ref, meme)
           : null,
+      onSaveToPhotos: meme.isGif && Platform.isIOS
+          ? () => saveToPhotos(context, ref, meme)
+          : null,
       onExportOriginal: meme.isGif
           ? () => exportSingleOriginal(context, ref, meme)
           : null,
@@ -660,6 +688,25 @@ class LibraryActions {
                       _dispatchMenuAction(context, ref, meme, 'copy_raw', service);
                     },
                   ),
+                  if (meme.isGif && Platform.isIOS)
+                    ListTile(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      leading: const Icon(Icons.photo_library_outlined),
+                      title: const Text('保存到相册'),
+                      subtitle: const Text('无损写入原始 GIF，仅请求添加照片权限'),
+                      onTap: () {
+                        Navigator.of(ctx).pop();
+                        _dispatchMenuAction(
+                          context,
+                          ref,
+                          meme,
+                          'save_photos',
+                          service,
+                        );
+                      },
+                    ),
                   if (meme.isGif && (Platform.isIOS || Platform.isAndroid))
                     ListTile(
                       shape: RoundedRectangleBorder(
@@ -800,6 +847,8 @@ class LibraryActions {
         await copyFileReference(context, ref, meme);
       case 'share':
         await shareIos(context, ref, meme);
+      case 'save_photos':
+        await saveToPhotos(context, ref, meme);
       case 'fav':
         await service.toggleFavorite(meme);
       case 'detail':
